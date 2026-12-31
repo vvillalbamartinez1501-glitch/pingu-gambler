@@ -55,6 +55,21 @@
   - **`Pick Random` (`R`):** Abre una casilla restante al azar.
   - **Mina oculta:** Detona en 3D con partículas de hielo/chispa y sacudida leve de cámara, pierde la apuesta de la ronda y revela el tablero completo.
 
+### 10. Pista y Diana 3D ("Glacial Golf & Darts") — Zona Sur-Suroeste
+- Zona interactiva dual de precisión ártica con **pingüino anfitrión Chibi Vinyl** y dos espectadores con animaciones *idle* y reacciones (euforia en *Bull's-eye* / hoyo, encogimiento en tiros fallidos).
+- **Dos modos intercambiables al instante:**
+  - **Golf (Putting):** Bola sobre tapete helado con bordes dorados/escarchados, anillos luminosos concéntricos alrededor del hoyo con bandera ondeante y estela corta al rodar.
+  - **Darts (Diana 3D):** Diana circular sobre caballete polar con anillos de puntuación y dardos 3D con aletas de color que vuelan en arco y se clavan limpiamente en el impacto.
+- **Lanzamiento rápido (1 o 3 tiros por ronda):** Selector de apuesta conectado al saldo global (`Min`, `1/2`, `2×`, `Max`), barra oscilante de **dirección + potencia/timing** y brisa ártica opcional (`precisionTargetEngine.ts`).
+- **Tabla de multiplicadores por cercanía al centro/hoyo:**
+  - **Centro Exacto (*Hoyo en Uno* / *Bull's-eye*):** `×15`
+  - **Anillo Oro:** `×5`
+  - **Anillo Diamante:** `×2.5`
+  - **Anillo Escarcha:** `×1.2`
+  - **Anillo Exterior:** `×0.5`
+  - **Fuera de rango:** `×0`
+- Pago automático `Math.floor(apuesta × multiplicador)` al saldo global mostrando la distancia exacta en centímetros (ej. `2.4 cm del centro`).
+
 ---
 
 ## 🎮 Controles
@@ -99,6 +114,13 @@
 - `Espacio` / `Enter` — Iniciar ronda o hacer `Cash Out` tras abrir al menos 1 gema
 - `Esc` o botón `Levantarse` — Volver al salón (avisa y exige resolver o retirarse si hay ronda activa)
 
+### Glacial Golf & Darts 3D
+- `E` frente a la zona Sur-Suroeste (`[E] Jugar a Golf / Darts`) — Transición suave hacia el tapete de golf o la diana de dardos con *parallax* sutil de ratón
+- **Selector de modo (`⛳ Golf` / `🎯 Darts`)** y **tiros por ronda (`1 tiro` / `3 tiros`)** — Cambia el encuadre 3D suavemente entre modos
+- **Mantener y soltar `Espacio` (o clic/doble toque en `Lanzar`)** — Fija la dirección y suelta en la zona dorada de potencia para disparar
+- `+` / `-` o botones `Min`, `1/2`, `2×`, `Max` — Ajustar apuesta · Botón `❄️ Viento` — Activar/desactivar brisa ártica
+- `Esc` o botón `Levantarse` — Volver al salón (respeta proyectiles en vuelo y rondas de 3 tiros en curso)
+
 ---
 
 ## 📁 Arquitectura Modular
@@ -114,8 +136,9 @@ src/
 ├── scratch/           # Motor Glacial Scratch (3 niveles, 3x3) + tests
 ├── fishrun/           # Motor Glacial Fish Run (step-multiplier / Cash-Out) + tests
 ├── mines/             # Motor Glacial Mines (5x5 combinatorio, 1-24 minas, Cash-Out) + tests
+├── precision/         # Motor Glacial Golf & Darts (distancia normalizada, anillos 0x-15x, viento ártico) + tests
 ├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los juegos)
-└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud, PlinkoHud, ScratchHud, FishRunHud, MinesHud)
+└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud, PlinkoHud, ScratchHud, FishRunHud, MinesHud, GolfDartsHud)
 ```
 
 ---
