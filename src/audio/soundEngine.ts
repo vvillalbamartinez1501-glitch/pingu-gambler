@@ -563,4 +563,302 @@ export class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.055);
   }
+
+  private lastScratchGrainAt = 0;
+
+  /** Thermal ticket print & crisp paper slide when buying a Glacial Scratch ticket */
+  public playTicketBuy(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Quick crisp paper feed zip
+    const dur = 0.14;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const t = i / bufferSize;
+      const env = Math.sin(t * Math.PI) * (0.65 + 0.35 * Math.sin(t * Math.PI * 12));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2100, now);
+    filter.frequency.exponentialRampToValueAtTime(3400, now + dur);
+    filter.Q.value = 1.6;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+
+    // Bright confirmation chime
+    [659.25, 987.77].forEach((freq, idx) => {
+      const t = now + 0.07 + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      og.gain.setValueAtTime(0.001, t);
+      og.gain.linearRampToValueAtTime(0.065, t + 0.015);
+      og.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
+      osc.connect(og);
+      og.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    });
+  }
+
+  /**
+   * Soft, textured metallic/frost scraping grain (filtered white noise).
+   * Throttled internally so continuous dragging produces a smooth realistic scratch texture.
+   */
+  public playScratchGrain(intensity = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const nowMs = performance.now();
+    if (nowMs - this.lastScratchGrainAt < 42) return;
+    this.lastScratchGrainAt = nowMs;
+
+    const now = ctx.currentTime;
+    const dur = 0.068;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.sin((i / bufferSize) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const bandpass = ctx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.setValueAtTime(2200 + Math.random() * 1100, now);
+    bandpass.Q.value = 1.9;
+
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 1100;
+
+    const clamped = Math.max(0.35, Math.min(1.2, intensity));
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.075 * clamped, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bandpass);
+    bandpass.connect(highpass);
+    highpass.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  }
+
+  /** Scaled Glacial Scratch victory chord/fanfare */
+  public playScratchWin(tier: 'small' | 'big' | 'jackpot'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes =
+      tier === 'jackpot'
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0, 2637.02]
+        : tier === 'big'
+        ? [523.25, 659.25, 783.99, 987.77, 1318.51, 1567.98]
+        : [523.25, 659.25, 783.99, 1046.5];
+
+    const step = tier === 'jackpot' ? 0.065 : tier === 'big' ? 0.075 : 0.08;
+    notes.forEach((freq, i) => {
+      const t = now + i * step;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tier === 'small' ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(
+        tier === 'jackpot' ? 0.11 : tier === 'big' ? 0.09 : 0.07,
+        t + 0.02
+      );
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + (tier === 'jackpot' ? 0.65 : 0.48));
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.7);
+    });
+
+    if (tier === 'jackpot') {
+      this.playCoinClatter(10);
+    } else if (tier === 'big') {
+      this.playCoinClatter(5);
+    }
+  }
+
+  /** Soft sympathetic descending two-note sigh on a non-winning scratch ticket */
+  public playScratchLose(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    [392.0, 329.63].forEach((freq, idx) => {
+      const t = now + idx * 0.12;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, t + 0.18);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.055, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  /** Bubbly aquatic impulse + ascending pitch chime per safe lane in Glacial Fish Run */
+  public playFishSwim(step: number, totalSteps = 10): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const ratio = Math.max(0, Math.min(1, step / Math.max(1, totalSteps)));
+
+    // 1. Short bubble pop burst
+    [0, 0.045, 0.095].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const base = 310 + idx * 95 + ratio * 180;
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.65, t + 0.055);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.065, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.065);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.07);
+    });
+
+    // 2. Ascending glassy multiplier ping
+    const noteFreq = 440 * Math.pow(2, (step * 1.5) / 12);
+    const chime = ctx.createOscillator();
+    const chimeGain = ctx.createGain();
+    chime.type = 'triangle';
+    chime.frequency.setValueAtTime(noteFreq, now + 0.07);
+    chimeGain.gain.setValueAtTime(0.001, now + 0.07);
+    chimeGain.gain.linearRampToValueAtTime(0.085, now + 0.09);
+    chimeGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.32);
+    chime.connect(chimeGain);
+    chimeGain.connect(ctx.destination);
+    chime.start(now + 0.07);
+    chime.stop(now + 0.34);
+  }
+
+  /** Dramatic splash + heavy low-end predator chomp when the big fish eats the player's fish */
+  public playFishPredatorChomp(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Water splash noise burst
+    const dur = 0.28;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.pow(1 - i / bufferSize, 1.5);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(340, now + dur);
+    bp.Q.value = 0.9;
+
+    const splashGain = ctx.createGain();
+    splashGain.gain.setValueAtTime(0.24, now);
+    splashGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(bp);
+    bp.connect(splashGain);
+    splashGain.connect(ctx.destination);
+    noise.start(now);
+
+    // 2. Heavy jaw snap / low sub chomp
+    const chompTime = now + 0.14;
+    const jaw = ctx.createOscillator();
+    const jawGain = ctx.createGain();
+    jaw.type = 'sawtooth';
+    jaw.frequency.setValueAtTime(155, chompTime);
+    jaw.frequency.exponentialRampToValueAtTime(38, chompTime + 0.22);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, chompTime);
+    lp.frequency.exponentialRampToValueAtTime(110, chompTime + 0.22);
+
+    jawGain.gain.setValueAtTime(0.001, chompTime);
+    jawGain.gain.linearRampToValueAtTime(0.28, chompTime + 0.015);
+    jawGain.gain.exponentialRampToValueAtTime(0.0008, chompTime + 0.26);
+
+    jaw.connect(lp);
+    lp.connect(jawGain);
+    jawGain.connect(ctx.destination);
+    jaw.start(chompTime);
+    jaw.stop(chompTime + 0.28);
+  }
+
+  /** Clean triumphant aquatic cash-out chord */
+  public playFishCashOut(multiplier: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const isHigh = multiplier >= 3.0;
+    const notes = isHigh
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+      : [523.25, 659.25, 783.99, 1046.5];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isHigh ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(isHigh ? 0.1 : 0.08, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.5);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.54);
+    });
+
+    if (isHigh) {
+      this.playCoinClatter(6);
+    }
+  }
 }
