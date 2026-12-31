@@ -1,6 +1,9 @@
 import type * as THREE from 'three';
 import type { BlackjackTable3D } from './blackjackTable3D';
+import type { DiceTable3D } from './diceTable3D';
 import type { FishRunTank3D } from './fishRunTank3D';
+import type { GolfDartsZone3D } from './golfDartsZone3D';
+import type { MinesTable3D } from './minesTable3D';
 import type { PlinkoBoard3D } from './plinkoBoard3D';
 import type { PokerTable3D } from './pokerTable3D';
 import type { RouletteTable3D } from './rouletteTable3D';
@@ -23,9 +26,25 @@ export type WorldMode =
   | 'scratch'
   | 'transition_to_fishrun'
   | 'fishrun'
+  | 'transition_to_dice'
+  | 'dice'
+  | 'transition_to_mines'
+  | 'mines'
+  | 'transition_to_golfdarts'
+  | 'golfdarts'
   | 'transition_to_explore';
 
-export type GameId = 'poker' | 'blackjack' | 'roulette' | 'slots' | 'plinko' | 'scratch' | 'fishrun';
+export type GameId =
+  | 'poker'
+  | 'blackjack'
+  | 'roulette'
+  | 'slots'
+  | 'plinko'
+  | 'scratch'
+  | 'fishrun'
+  | 'dice'
+  | 'mines'
+  | 'golfdarts';
 
 export type InteractZone = GameId | null;
 
@@ -73,7 +92,10 @@ export type EntityZone =
   | 'roulette'
   | 'plinko'
   | 'scratch'
-  | 'fishrun';
+  | 'fishrun'
+  | 'dice'
+  | 'mines'
+  | 'golfdarts';
 
 export interface AnimatedEntity {
   zone?: EntityZone;
@@ -133,4 +155,16 @@ export interface LoungeSceneData {
   fishRunCenter: THREE.Vector3;
   fishRunInteractRadius: number;
   fishRunBeaconRing: THREE.Mesh;
+  diceTable: DiceTable3D;
+  diceCenter: THREE.Vector3;
+  diceInteractRadius: number;
+  diceBeaconRing: THREE.Mesh;
+  minesTable: MinesTable3D;
+  minesCenter: THREE.Vector3;
+  minesInteractRadius: number;
+  minesBeaconRing: THREE.Mesh;
+  golfDartsZone: GolfDartsZone3D;
+  golfDartsCenter: THREE.Vector3;
+  golfDartsInteractRadius: number;
+  golfDartsBeaconRing: THREE.Mesh;
 }

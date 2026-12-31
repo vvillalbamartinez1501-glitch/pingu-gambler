@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
+import { Dice3DAudioHooks, DiceTable3D } from './diceTable3D';
 import { FishRun3DAudioHooks, FishRunTank3D } from './fishRunTank3D';
 import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
+import { GolfDarts3DAudioHooks, GolfDartsZone3D } from './golfDartsZone3D';
+import { MinesTable3D, MinesTableAudioHooks } from './minesTable3D';
 import { createPenguin3D } from './penguinMesh';
 import { PenguinModel } from './penguinModel';
 import { SLOT_SYMBOLS, SlotsEngine } from '../slots/slotsEngine';
@@ -81,7 +84,10 @@ export function buildIcebergLounge(
   rouletteAudioHooks: Roulette3DAudioHooks = {},
   plinkoAudioHooks: Plinko3DAudioHooks = {},
   scratchAudioHooks: ScratchKioskAudioHooks = {},
-  fishRunAudioHooks: FishRun3DAudioHooks = {}
+  fishRunAudioHooks: FishRun3DAudioHooks = {},
+  diceAudioHooks: Dice3DAudioHooks = {},
+  minesAudioHooks: MinesTableAudioHooks = {},
+  golfDartsAudioHooks: GolfDarts3DAudioHooks = {}
 ): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
@@ -718,6 +724,93 @@ export function buildIcebergLounge(
     },
   });
 
+  // ===== 8f. Glacial Dice 3D Digital Console (North-North-West) =====
+  const diceCenter = new THREE.Vector3(-5.2, 0, -10.0);
+  const diceTable = new DiceTable3D(diceAudioHooks);
+  diceTable.group.position.copy(diceCenter);
+  diceTable.group.rotation.y = 0.44;
+  scene.add(diceTable.group);
+  colliders.push({ kind: 'circle', x: diceCenter.x, z: diceCenter.z, radius: 1.9 });
+
+  const diceStandWorld = diceTable.getStandPosWorld().pos;
+  const diceBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  diceBeaconRing.rotation.x = -Math.PI / 2;
+  diceBeaconRing.position.set(diceStandWorld.x, 0.02, diceStandWorld.z);
+  scene.add(diceBeaconRing);
+
+  animatedEntities.push({
+    zone: 'dice',
+    update: (elapsed, dt) => {
+      diceTable.update(elapsed, dt);
+    },
+  });
+
+  // ===== 8g. Glacial Mines 3D Buscaminas Console (South-South-East) =====
+  const minesCenter = new THREE.Vector3(5.6, 0, 10.5);
+  const minesTable = new MinesTable3D(minesAudioHooks);
+  minesTable.group.position.copy(minesCenter);
+  minesTable.group.rotation.y = -Math.PI * 0.84;
+  scene.add(minesTable.group);
+  colliders.push({ kind: 'circle', x: minesCenter.x, z: minesCenter.z, radius: 2.0 });
+
+  const minesStandWorld = minesTable.getStandPosWorld().pos;
+  const minesBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  minesBeaconRing.rotation.x = -Math.PI / 2;
+  minesBeaconRing.position.set(minesStandWorld.x, 0.02, minesStandWorld.z);
+  scene.add(minesBeaconRing);
+
+  animatedEntities.push({
+    zone: 'mines',
+    update: (elapsed, dt) => {
+      minesTable.update(elapsed, dt);
+    },
+  });
+
+  // ===== 8h. Glacial Golf & Darts 3D Precision Zone (South-South-West) =====
+  const golfDartsCenter = new THREE.Vector3(-5.0, 0, 10.4);
+  const golfDartsZone = new GolfDartsZone3D(golfDartsAudioHooks);
+  golfDartsZone.group.position.copy(golfDartsCenter);
+  golfDartsZone.group.rotation.y = Math.PI * 0.85;
+  scene.add(golfDartsZone.group);
+  colliders.push({ kind: 'circle', x: golfDartsCenter.x, z: golfDartsCenter.z, radius: 2.15 });
+
+  const gdStandWorld = golfDartsZone.getStandPosWorld().pos;
+  const golfDartsBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  golfDartsBeaconRing.rotation.x = -Math.PI / 2;
+  golfDartsBeaconRing.position.set(gdStandWorld.x, 0.02, gdStandWorld.z);
+  scene.add(golfDartsBeaconRing);
+
+  animatedEntities.push({
+    zone: 'golfdarts',
+    update: (elapsed, dt) => {
+      golfDartsZone.update(elapsed, dt);
+    },
+  });
+
   // ===== 9. Roaming Ambient Penguin Guests & Beacon Pulse =====
   const guest1 = createPenguin3D('bowtie', { scale: 0.92 });
   scene.add(guest1.group);
@@ -734,6 +827,9 @@ export function buildIcebergLounge(
     { ring: plinkoBeaconRing, phase: 4.8 },
     { ring: scratchBeaconRing, phase: 5.8 },
     { ring: fishRunBeaconRing, phase: 6.6 },
+    { ring: diceBeaconRing, phase: 7.4 },
+    { ring: minesBeaconRing, phase: 8.2 },
+    { ring: golfDartsBeaconRing, phase: 9.0 },
   ];
 
   animatedEntities.push({
@@ -823,5 +919,17 @@ export function buildIcebergLounge(
     fishRunCenter,
     fishRunInteractRadius: 4.7,
     fishRunBeaconRing,
+    diceTable,
+    diceCenter,
+    diceInteractRadius: 4.5,
+    diceBeaconRing,
+    minesTable,
+    minesCenter,
+    minesInteractRadius: 4.6,
+    minesBeaconRing,
+    golfDartsZone,
+    golfDartsCenter,
+    golfDartsInteractRadius: 4.7,
+    golfDartsBeaconRing,
   };
 }

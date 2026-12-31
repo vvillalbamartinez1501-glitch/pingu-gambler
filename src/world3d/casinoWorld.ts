@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
 import { BlackjackEvent, BlackjackState } from '../blackjack/blackjackEngine';
+import { DiceMetrics, DiceRollResult } from '../dice/diceEngine';
 import { FishRunRisk, PredatorSpecies } from '../fishrun/fishRunEngine';
+import { MinesEngineState } from '../mines/minesEngine';
 import {
   PlinkoBall,
   PlinkoLandingResult,
@@ -38,6 +40,7 @@ export interface CasinoWorldCallbacks {
   onPlinkoDropClick?: (dropXNorm: number) => void;
   onPlinkoFrame?: (dt: number) => void;
   onScratchProgress?: (progress: number) => void;
+  onMinesTileClick?: (tileIndex: number) => void;
   onQualityChange?: (preset: QualityPreset, tier: EffectiveTier) => void;
 }
 
@@ -168,7 +171,15 @@ export class CasinoWorld {
         onSwimStep: (step, totalSteps) => this.sound.playFishSwim(step, totalSteps),
         onPredatorChomp: () => this.sound.playFishPredatorChomp(),
         onCashOut: (mult) => this.sound.playFishCashOut(mult),
-      }
+      },
+      {
+        onRollLaunch: () => this.sound.playDiceLaunch(),
+        onDieBounce: (intensity) => this.sound.playDiceBounce(intensity),
+        onRollTick: () => this.sound.playDiceSliderTick(),
+        onWin: (tier) => this.sound.playDiceResult(true, tier),
+        onLose: () => this.sound.playDiceResult(false),
+      },
+      {}
     );
 
     // Adaptive performance manager (auto-scales DPR / shadow cadence if a PC struggles)
@@ -356,6 +367,9 @@ export class CasinoWorld {
     for (const c of this.lounge.fishRunTank.getNpcChairWorldPositions()) {
       candidates.push({ game: 'fishrun', gameLabel: 'Fish Run', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
     }
+    for (const c of this.lounge.minesTable.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'mines', gameLabel: 'Mines', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
+    }
 
     let best: WorldChairTarget | null = null;
     let bestDist = 2.65;
@@ -467,7 +481,38 @@ export class CasinoWorld {
       this.focusScratchKiosk();
     } else if (this.activeZone === 'fishrun') {
       this.focusFishRunTank();
+    } else if (this.activeZone === 'dice') {
+      this.focusDiceTable();
+    } else if (this.activeZone === 'mines') {
+      this.focusMinesTable();
     }
+  }
+
+  public syncDiceMetrics(metrics: DiceMetrics): void {
+    this.lounge.diceTable.syncMetrics(metrics);
+  }
+
+  public triggerDiceRoll(
+    result: DiceRollResult,
+    onComplete: (result: DiceRollResult) => void
+  ): void {
+    this.lounge.diceTable.startRollAnimation(result, onComplete);
+  }
+
+  public getMinesNpcSeats() {
+    return this.lounge.minesTable.getNpcSeats();
+  }
+
+  public setMinesNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    return this.lounge.minesTable.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public syncMinesBoard(
+    state: MinesEngineState,
+    event?: 'start' | 'safe' | 'mine' | 'cashout' | 'reset',
+    changedIndex?: number
+  ): void {
+    this.lounge.minesTable.syncState(state, event, changedIndex);
   }
 
   public sitAtPokerTable(): void {
@@ -655,6 +700,58 @@ export class CasinoWorld {
     this.callbacks.onModeChange(this.mode);
   }
 
+  public focusDiceTable(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'dice';
+    this.mode = 'transition_to_dice';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.diceTable.getCameraWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.82;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.diceBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
+  public focusMinesTable(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'mines';
+    this.mode = 'transition_to_mines';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.minesTable.getCameraTargetsWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.82;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.minesBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
   public standUpToExplore(): void {
     if (
       this.mode !== 'poker' &&
@@ -670,7 +767,11 @@ export class CasinoWorld {
       this.mode !== 'scratch' &&
       this.mode !== 'transition_to_scratch' &&
       this.mode !== 'fishrun' &&
-      this.mode !== 'transition_to_fishrun'
+      this.mode !== 'transition_to_fishrun' &&
+      this.mode !== 'dice' &&
+      this.mode !== 'transition_to_dice' &&
+      this.mode !== 'mines' &&
+      this.mode !== 'transition_to_mines'
     ) {
       return;
     }
@@ -680,6 +781,7 @@ export class CasinoWorld {
     this.lounge.pokerTable.setPlayerSeated(false);
     this.lounge.rouletteTable.setHoverInfo(null);
     this.lounge.scratchKiosk.clearPointer();
+    this.lounge.minesTable.setHoveredTile(null);
     this.scratchDragging = false;
     this.scratchPointerId = null;
     this.renderer.domElement.style.cursor = '';
@@ -719,6 +821,18 @@ export class CasinoWorld {
       this.player.cameraYaw = stand.cameraYaw;
       this.player.cameraPitch = 0.32;
       this.lounge.fishRunBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'dice') {
+      const stand = this.lounge.diceTable.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.32;
+      this.lounge.diceBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'mines') {
+      const stand = this.lounge.minesTable.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.yaw);
+      this.player.cameraYaw = stand.yaw + Math.PI;
+      this.player.cameraPitch = 0.32;
+      this.lounge.minesBeaconRing.visible = true;
     } else {
       this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
       this.player.cameraYaw = 0;
@@ -784,6 +898,17 @@ export class CasinoWorld {
     return hits[0].uv;
   }
 
+  private raycastMinesTile(clientX: number, clientY: number): number | null {
+    const rect = this.canvasRect;
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.lounge.minesTable.tileHitMeshes, false);
+    if (hits.length === 0) return null;
+    const idx = hits[0].object.userData.minesTileIndex;
+    return typeof idx === 'number' ? idx : null;
+  }
+
   private handleCanvasPointerDown = (e: PointerEvent): void => {
     const isPrimary = e.pointerType === 'touch' || e.button === 0;
 
@@ -822,6 +947,14 @@ export class CasinoWorld {
           this.renderer.domElement.style.cursor = 'none';
           this.callbacks.onScratchProgress?.(res.progress);
         }
+      }
+      return;
+    }
+
+    if (this.mode === 'mines' && isPrimary) {
+      const tileIdx = this.raycastMinesTile(e.clientX, e.clientY);
+      if (tileIdx !== null) {
+        this.callbacks.onMinesTileClick?.(tileIdx);
       }
     }
   };
@@ -880,6 +1013,10 @@ export class CasinoWorld {
         const res = this.lounge.scratchKiosk.handleCardPointer(uv, false, false);
         this.renderer.domElement.style.cursor = res.inScratchZone ? 'none' : 'default';
       }
+    } else if (this.mode === 'mines' && e.pointerType !== 'touch') {
+      const tileIdx = this.raycastMinesTile(e.clientX, e.clientY);
+      this.lounge.minesTable.setHoveredTile(tileIdx);
+      this.renderer.domElement.style.cursor = tileIdx !== null ? 'pointer' : 'default';
     }
   };
 
@@ -987,6 +1124,8 @@ export class CasinoWorld {
       const distPl = this.player.position.distanceTo(this.lounge.plinkoCenter);
       const distSc = this.player.position.distanceTo(this.lounge.scratchCenter);
       const distFr = this.player.position.distanceTo(this.lounge.fishRunCenter);
+      const distDice = this.player.position.distanceTo(this.lounge.diceCenter);
+      const distMines = this.player.position.distanceTo(this.lounge.minesCenter);
       let nextZone: InteractZone = null;
       if (distSlots <= this.lounge.slotsInteractRadius) {
         nextZone = 'slots';
@@ -1000,6 +1139,10 @@ export class CasinoWorld {
         nextZone = 'scratch';
       } else if (distFr <= this.lounge.fishRunInteractRadius) {
         nextZone = 'fishrun';
+      } else if (distDice <= this.lounge.diceInteractRadius) {
+        nextZone = 'dice';
+      } else if (distMines <= this.lounge.minesInteractRadius) {
+        nextZone = 'mines';
       } else if (distPoker <= this.lounge.pokerInteractRadius) {
         nextZone = 'poker';
       }
@@ -1039,6 +1182,8 @@ export class CasinoWorld {
       this.mode === 'transition_to_plinko' ||
       this.mode === 'transition_to_scratch' ||
       this.mode === 'transition_to_fishrun' ||
+      this.mode === 'transition_to_dice' ||
+      this.mode === 'transition_to_mines' ||
       this.mode === 'transition_to_explore'
     ) {
       this.chairHighlightRing.visible = false;
@@ -1064,6 +1209,10 @@ export class CasinoWorld {
           this.mode = 'scratch';
         } else if (this.mode === 'transition_to_fishrun') {
           this.mode = 'fishrun';
+        } else if (this.mode === 'transition_to_dice') {
+          this.mode = 'dice';
+        } else if (this.mode === 'transition_to_mines') {
+          this.mode = 'mines';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -1207,6 +1356,49 @@ export class CasinoWorld {
         base.lookAt.x + rightX * this.smoothParallaxX * 0.24 + this.shakeVec.x * 0.5,
         base.lookAt.y - this.smoothParallaxY * 0.09 + this.shakeVec.y * 0.5,
         base.lookAt.z + rightZ * this.smoothParallaxX * 0.24 + this.shakeVec.z * 0.5
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'dice') {
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const base = this.lounge.diceTable.getCameraWorld();
+      const rotY = this.lounge.diceTable.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+
+      this.camera.position.set(
+        base.pos.x + rightX * this.smoothParallaxX * 0.1,
+        base.pos.y - this.smoothParallaxY * 0.05 + Math.sin(elapsed * 0.75) * 0.008,
+        base.pos.z + rightZ * this.smoothParallaxX * 0.1
+      );
+      this.currentLook.set(
+        base.lookAt.x + rightX * this.smoothParallaxX * 0.18,
+        base.lookAt.y - this.smoothParallaxY * 0.08,
+        base.lookAt.z + rightZ * this.smoothParallaxX * 0.18
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'mines') {
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const base = this.lounge.minesTable.getCameraTargetsWorld();
+      const rotY = this.lounge.minesTable.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+      this.lounge.minesTable.getShakeOffset(this.shakeVec);
+
+      this.camera.position.set(
+        base.pos.x + rightX * this.smoothParallaxX * 0.09 + this.shakeVec.x,
+        base.pos.y - this.smoothParallaxY * 0.045 + Math.sin(elapsed * 0.7) * 0.006 + this.shakeVec.y,
+        base.pos.z + rightZ * this.smoothParallaxX * 0.09 + this.shakeVec.z
+      );
+      this.currentLook.set(
+        base.lookAt.x + rightX * this.smoothParallaxX * 0.14 + this.shakeVec.x * 0.5,
+        base.lookAt.y - this.smoothParallaxY * 0.06 + this.shakeVec.y * 0.5,
+        base.lookAt.z + rightZ * this.smoothParallaxX * 0.14 + this.shakeVec.z * 0.5
       );
       this.camera.lookAt(this.currentLook);
     }
