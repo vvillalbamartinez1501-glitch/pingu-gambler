@@ -1,46 +1,57 @@
-# 🐧 Pingu-Gambler — Iceberg Lounge 3D Casino & Poker
+# 🐧 Pingu-Gambler — Iceberg Lounge 3D Casino
 
-**Pingu-Gambler** es un casino web **3D navegable** desarrollado con **Three.js**, **TypeScript** y **Vite**, ambientado en el **Iceberg Lounge**: un exclusivo club polar donde encarnas a un pingüino VIP, paseas libremente por el salón glacial y te sientas en la mesa central para jugar **Texas Hold'em Poker** contra 4 pingüinos con IA.
+**Pingu-Gambler** es un casino web **3D navegable** desarrollado con **Three.js**, **TypeScript** y **Vite**, ambientado en el **Iceberg Lounge**: un exclusivo club polar donde encarnas a un pingüino VIP, paseas libremente por el salón glacial y juegas tanto a **Texas Hold'em Poker en primera persona 3D** como a las máquinas tragaperras **Glacial Slots 3D** con saldo compartido.
 
 🔗 **Jugar ahora (GitHub Pages):** [https://vvillalbamartinez1501-glitch.github.io/pingu-gambler/](https://vvillalbamartinez1501-glitch.github.io/pingu-gambler/)
 
 ---
 
-## 🧊 Experiencia 3D Navegable (Fase 2)
+## 🧊 Juegos y Zonas del Club 3D
 
-- **Salón octogonal en Three.js:** Suelos de mármol/hielo reflectante, columnas talladas en escarcha, niebla atmosférica (`FogExp2`), sombras suaves (`PCFSoftShadowMap`), lámpara de araña cálida sobre la mesa VIP y ventanales panorámicos con **auroras boreales y partículas de nieve** en la noche polar.
-- **Zonas del club:**
-  - **Mesa VIP de Texas Hold'em** en el centro con tapete verde glacial, pilas de fichas y 4 pingüinos rivales sentados.
-  - **Barra de bar ártica** con un pingüino bartender agitando cócteles y botellas iluminadas.
-  - **Máquinas tragaperras decorativas** en modo de espera, sofás *lounge* y huéspedes pingüino paseando por el club.
-- **Movimiento y colisiones:** Avatar de pingüino con animación procedural de caminar (*waddle*), cámara en tercera persona con seguimiento suave y colisiones contra paredes, columnas, barra, sofás y mesas.
-- **Transición fluida al Póker:** Al acercarte a la mesa central aparece el aviso diegético `[E] Sentarse a jugar al Póker`. Al interactuar, la cámara realiza un *lerp* suave hasta la silla VIP y superpone la interfaz de póker sobre la escena 3D viva. En cualquier momento puedes pulsar **Levantarse (`Esc`)** para volver a explorar el casino.
-- **Audio procedural (Web Audio API):** Música *lounge jazz* ártica sutil, brisa polar, pasos suaves sobre el suelo de hielo y efectos completos de cartas, fichas, *check*, *fold* y victoria (sin archivos externos).
+### 1. Salón Navegable ("Iceberg Lounge")
+- Salón octogonal en **Three.js** con suelos de mármol/hielo reflectante, columnas talladas en escarcha, niebla atmosférica (`FogExp2`), sombras suaves (`PCFSoftShadowMap`), barra de bar ártica con pingüino bartender animado, sofás *lounge* y ventanales panorámicos con **auroras boreales y nieve**.
+- Avatar de pingüino en tercera persona con animación procedural (*waddle*), cámara orbital suave y colisiones.
+
+### 2. Mesa VIP de Póker 3D (Primera Persona)
+- Transición suave hasta los ojos de tu pingüino sentado en la mesa con **parallax de ratón**.
+- **4 pingüinos rivales 3D únicos** (**Sir Reginald**, **Lady Frost**, **Chill Bill** y **Capitán Krill**) con gestos en tiempo real (*thinking*, *check*, *bet*, *fold*, celebración y derrota).
+- Cartas 3D con texturas `<canvas>` animadas en arco, pilas de fichas 3D físicas, botón `D` deslizante y carteles diegéticos flotantes.
+- Motor completo de **Texas Hold'em** (ciegas rotativas, *side pots*, *split pots*, evaluador exacto de 7 cartas).
+
+### 3. Máquinas Tragaperras 3D ("Glacial Slots")
+- Ubicadas en la **zona Este** del salón con enfoque de cámara a pantalla completa al pulsar `E`.
+- **Chasis retro-ártico** con marquesina iluminada, luces LED reactivas, **3 rodillos 3D físicos** con frenado escalonado (y suspense extra cuando los dos primeros coinciden), **palanca física 3D interactiva** (clic o arrastre con ratón mediante *raycasting*) y bandeja metálica con **monedas/fichas 3D rebotando** al ganar.
+- **Saldo compartido** de peces dorados con el póker y persistencia automática en `localStorage`.
+
+#### 🎰 Tabla de Premios — Glacial Slots
+| Símbolo | Nombre | 3 Iguales | 2 Iguales |
+| :--- | :--- | :---: | :---: |
+| 🐧👑 | **Pingüino Rey (JACKPOT)** | **×50** | ×4 |
+| 💎 | **Diamante de Hielo (JACKPOT)** | **×25** | ×3 |
+| 7️⃣ | **7 Glacial** | **×15** | ×2 |
+| 👑 | **Corona Polar** | **×10** | ×2 |
+| 🔔 | **Campana Ártica** | **×8** | ×1.5 |
+| 🐟 | **Pez Dorado** | **×5** | ×1 |
+| ❄ | **Copo de Nieve** | **×3** | ×1 |
 
 ---
 
 ## 🎮 Controles
 
 ### Exploración 3D
-- `W` `A` `S` `D` o `Flechas` — Caminar por el casino (con *waddle* de pingüino)
-- `Arrastrar ratón` o `Q` / `E` — Rotar la cámara alrededor del pingüino
-- `E` (o clic en el aviso flotante) — Sentarse en la mesa de Póker al acercarse
-- **Móvil / Táctil:** Joystick virtual minimalista automático en pantallas táctiles
+- `W` `A` `S` `D` o `Flechas` — Caminar por el casino
+- `Arrastrar ratón` o `Q` / `E` — Rotar cámara
+- `E` (o clic en el aviso flotante) — Sentarse en la **Mesa de Póker** o jugar a **Glacial Slots**
+- **Móvil / Táctil:** Joystick virtual minimalista automático
 
-### En la Mesa de Póker
-- `F` — Retirarse (*Fold*)
-- `C` — Pasar (*Check*) o Igualar (*Call*)
-- `R` — Subir (*Raise*)
-- `Enter` o `Espacio` — Siguiente mano en el *Showdown*
-- `Esc` (o botón `← Levantarse`) — Levantarse de la mesa y volver a caminar por el casino
+### Mesa de Póker 3D
+- `F` — Retirarse (*Fold*) · `C` — Pasar/Igualar · `R` — Subir · `Enter` — Siguiente mano
+- `Esc` (o `← Levantarse`) — Volver a caminar por el casino
 
----
-
-## 🃏 Reglas de Texas Hold'em Implementadas
-
-- **Mesa de 5 jugadores:** Tú frente a 4 bots con personalidad propia (**Sir Reginald**, **Lady Frost**, **Chill Bill** y **Capitán Krill**).
-- **Mecánica oficial:** Ciegas rotativas (`10/20`) con regla *heads-up*, reparto de 2 cartas privadas y 5 comunitarias (*Flop*, *Turn*, *River*).
-- **Motor sólido y testeado:** Evaluador exacto de 7 cartas (Carta Alta hasta Escalera Real), cálculo de **botes principales y secundarios (side pots)**, **empates (split pot)**, recarga temática de **Peces Dorados (+1.000 fichas)** y persistencia en `localStorage`.
+### Glacial Slots 3D
+- `Espacio` o **clic / arrastre en la palanca 3D** — Tirar de los rodillos
+- `+` / `-` (o botones `−` / `+`) — Ajustar apuesta (`10`, `20`, `50`, `100`, `250`)
+- `Esc` (o `← Salir`) — Volver al salón 3D
 
 ---
 
@@ -48,10 +59,11 @@
 
 ```text
 src/
-├── world3d/           # Escena Three.js, entorno Iceberg Lounge, pingüinos 3D, colisiones y cámara
+├── world3d/           # Escena Three.js, Iceberg Lounge, PokerTable3D, SlotMachine3D, PenguinModel, CardMesh, ChipStack3D
 ├── poker/             # Motor de Texas Hold'em, evaluador de manos, side pots, IA de bots y tests
-├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de póker)
-└── ui/                # Cartas, avatares y HUD transparente sobre la mesa 3D
+├── slots/             # Motor desacoplado de Glacial Slots, tabla de premios y tests unitarios
+├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos, póker y slots)
+└── ui/                # HUDs minimalistas flotantes (PokerHud y SlotsHud)
 ```
 
 ---
@@ -59,25 +71,8 @@ src/
 ## 🛠️ Desarrollo Local
 
 ```bash
-# Clonar el repositorio
-git clone https://github.com/vvillalbamartinez1501-glitch/pingu-gambler.git
-cd pingu-gambler
-
-# Instalar dependencias
 npm install
-
-# Servidor de desarrollo
-npm run dev
-
-# Ejecutar tests unitarios del motor de póker
-npm test
-
-# Compilar para producción
-npm run build
+npm run dev      # Servidor de desarrollo
+npm test         # Tests unitarios (Texas Hold'em + Glacial Slots)
+npm run build    # Compilación para producción (base: '/pingu-gambler/')
 ```
-
----
-
-## 🚀 Despliegue Automático
-
-Cada push a `main` dispara el flujo [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), que ejecuta los tests, compila con Vite (`base: '/pingu-gambler/'`) y despliega automáticamente en **GitHub Pages**.
