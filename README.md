@@ -1,6 +1,6 @@
 # 🐧 Pingu-Gambler — Iceberg Lounge 3D Casino
 
-**Pingu-Gambler** es un casino web **3D navegable** desarrollado con **Three.js**, **TypeScript** y **Vite**, ambientado en el **Iceberg Lounge**: un exclusivo club polar donde encarnas a un pingüino VIP, paseas libremente por el salón glacial y disfrutas de **5 juegos 3D completos** con saldo compartido (`localStorage`): **Texas Hold'em Poker**, **Glacial Slots**, **Blackjack 3D**, **Glacial Roulette** y **Glacial Plinko**.
+**Pingu-Gambler** es un casino web **3D navegable** desarrollado con **Three.js**, **TypeScript** y **Vite**, ambientado en el **Iceberg Lounge**: un exclusivo club polar donde encarnas a un pingüino VIP, paseas libremente por el salón glacial y disfrutas de **7 juegos 3D completos** con saldo compartido (`localStorage`): **Texas Hold'em Poker**, **Glacial Slots**, **Blackjack 3D**, **Glacial Roulette**, **Glacial Plinko**, **Glacial Scratch (Rasca y Gana)** y **Glacial Fish Run**.
 
 🔗 **Jugar ahora (GitHub Pages):** [https://vvillalbamartinez1501-glitch.github.io/pingu-gambler/](https://vvillalbamartinez1501-glitch.github.io/pingu-gambler/)
 
@@ -29,13 +29,39 @@
 - Tablero piramidal inclinado de cristal esmerilado con marquesina luminosa, **clavijas 3D que destellan al impacto**, **ranuras multiplicadoras 3D con rebote** y pingüinos anfitriones con reacciones.
 - Física paso a paso desacoplada sin túneles con soporte para **múltiples bolas simultáneas**, selector de **Riesgo** (`Bajo`, `Medio`, `Alto` con bordes hasta `×60`) y **Filas** (`8`, `12`, `16`), además de clic en la zona superior para elegir el carril de caída.
 
+### 7. Kiosko de Rasca y Gana 3D ("Glacial Scratch") — Zona Oeste
+- Mostrador 3D tallado en hielo y latón con marquesina luminosa, expositor de boletos y **pingüino vendedor Chibi Vinyl** con visera que celebra los premios con destello dorado o reacciona simpáticamente en boletos sin premio.
+- **3 tipos de boletos** comprables al instante con el saldo compartido:
+  - **Boleto Copo (`10` fichas):** Premios frecuentes pequeños y premio mayor de `400` fichas.
+  - **Boleto Iceberg (`50` fichas):** Equilibrado, con premios jugosos hasta `2.500` fichas.
+  - **Boleto Pingüino Rey (`200` fichas):** Nivel VIP con **Jackpot** de hasta `20.000` fichas.
+- Tarjeta 3D inclinada con textura `<canvas>` de alta nitidez y **capa metálica rascable (`destination-out`)**, **moneda dorada 3D** siguiendo el cursor, partículas 3D de virutas de escarcha/plata, cuadrícula **3×3** (gana con **3 símbolos iguales**: Copo, Campana, Pez Dorado, Diamante de Hielo, Corona o Pingüino Rey), auto-revelado al superar el 65% y botón **`Rascar todo`**.
+
+### 8. Canal Interactivo 3D ("Glacial Fish Run") — Zona Noreste
+- Juego de tensión progresiva tipo *step-multiplier / Cash-Out* en un **canal helado 3D** con agua translúcida, burbujas ascendentes, boyas luminosas de multiplicador, marquesina dinámica y pingüinos **Chibi Vinyl** (anfitrión + espectadores con reacciones).
+- **Mecánica "Retirar Cuando Quieras":** Suelta tu pez dorado en el carril 0 y avanza paso a paso; cada tramo seguro multiplica tu apuesta. En cualquier momento tras al menos un paso seguro puedes pulsar **`Retirarse` (`Cash Out`)** para cobrar `Apuesta × Multiplicador`.
+- **Depredador gigante:** Si un carril resulta trampa, emerge desde el fondo un depredador 3D mucho más grande (**Pez Globo Gigante**, **Tiburón Glacial** u **Orca Ártica**) con mandíbula articulada y estela de burbujas que devora tu pez y reinicia el bote de la ronda a `0`.
+- **Niveles de riesgo:**
+  - **Tranquilo:** 14% de riesgo por tramo · multiplicadores hasta `×4.75`.
+  - **Normal:** 22% de riesgo por tramo · multiplicadores hasta `×12.00`.
+  - **Voraz:** 34% de riesgo por tramo · multiplicadores explosivos hasta `×75.00`.
+
+### 9. Buscaminas 3D ("Glacial Mines") — Zona Sur-Sureste
+- Consola 3D de hielo y latón con cuadrícula inclinada **5×5** de bloques de hielo biselados interactivos (*raycasting* con *hover* luminoso), pingüino anfitrión **Chibi Vinyl** y dos espectadores con reacciones animadas.
+- **Configuración previa a la ronda:** Selector de apuesta conectado al saldo global (`Min`, `1/2`, `2×`, `Max`) y selector de **minas ocultas (`1` a `24`)** con tablero generado de forma justa al iniciar cada ronda (`minesEngine.ts`, fórmula combinatoria con `houseEdge` configurable).
+- **Mecánica de juego:**
+  - **Casilla segura:** El bloque se hunde y emerge una **gema dorada 3D** con destello y *ding* ascendente, subiendo el multiplicador acumulado.
+  - **`Cash Out`:** Disponible tras descubrir al menos 1 casilla segura; cobra `Math.floor(apuesta × multiplicadorActual)`, suma al saldo global y revela el resto del tablero.
+  - **`Pick Random` (`R`):** Abre una casilla restante al azar.
+  - **Mina oculta:** Detona en 3D con partículas de hielo/chispa y sacudida leve de cámara, pierde la apuesta de la ronda y revela el tablero completo.
+
 ---
 
 ## 🎮 Controles
 
 ### Exploración 3D
 - `W` `A` `S` `D` o `Flechas` — Caminar · `Ratón` o `Q` / `E` — Rotar cámara
-- `E` (o clic en el aviso flotante) — Entrar en **Póker** (Centro), **Slots** (Este), **Blackjack** (Suroeste), **Ruleta** (Sureste) o **Plinko** (Norte)
+- `E` (o clic en el aviso flotante) — Entrar en **Póker** (Centro), **Slots** (Este), **Blackjack** (Suroeste), **Ruleta** (Sureste), **Plinko** (Norte), **Rasca y Gana** (Oeste) o **Glacial Fish Run** (Noreste)
 - **Móvil / Táctil:** Joystick virtual minimalista automático
 
 ### Mesa de Póker 3D
@@ -55,20 +81,41 @@
 - `Espacio` o **clic en la zona superior del tablero 3D** — Soltar bola (admite ráfagas de varias bolas)
 - `+` / `-` — Ajustar apuesta · Botones `Bajo`/`Medio`/`Alto` y `8F`/`12F`/`16F` — Configurar riesgo y filas · `Esc` — Levantarse
 
+### Glacial Scratch 3D (Rasca y Gana)
+- `E` frente al kiosko Oeste — Enfoque al mostrador y expositor de boletos
+- **Arrastrar ratón o dedo** sobre el boleto 3D — Rascar la escarcha metálica con la moneda 3D
+- `Rascar todo` o `Espacio` — Revelar suavemente el resto del boleto (o comprar otro boleto si ya terminó) · `Esc` — Levantarse
+
+### Glacial Fish Run 3D
+- `E` frente al canal Noreste — Enfoque lateral/elevado sobre el canal de peces
+- `Espacio` o botón `Iniciar` / `Avanzar` — Soltar pez en carril 0 y avanzar paso a paso
+- `C`, `Enter` o botón `Retirarse` — Cobrar `Apuesta × Multiplicador` tras al menos un paso seguro
+- `+` / `-` — Ajustar apuesta · Selector `Tranquilo`/`Normal`/`Voraz` — Cambiar riesgo · `Esc` — Levantarse (requiere resolver o retirarse si hay ronda activa)
+
+### Glacial Mines 3D (Buscaminas)
+- `E` frente a la consola Sur-Sureste (`[E] Jugar a Mines`) — Transición suave a la vista elevada/inclinada con *parallax* sutil
+- **Clic en casillas 3D** — Descubrir bloque de hielo (gema segura o mina)
+- `R` o botón `Pick Random` — Abrir una casilla restante al azar
+- `Espacio` / `Enter` — Iniciar ronda o hacer `Cash Out` tras abrir al menos 1 gema
+- `Esc` o botón `Levantarse` — Volver al salón (avisa y exige resolver o retirarse si hay ronda activa)
+
 ---
 
 ## 📁 Arquitectura Modular
 
 ```text
 src/
-├── world3d/           # Three.js: Iceberg Lounge, PokerTable3D, SlotMachine3D, BlackjackTable3D, RouletteTable3D, PlinkoBoard3D, PenguinChibiBuilder, PenguinModel, CardMesh, ChipStack3D
+├── world3d/           # Three.js: Iceberg Lounge, PokerTable3D, SlotMachine3D, BlackjackTable3D, RouletteTable3D, PlinkoBoard3D, ScratchKiosk3D, ScratchCardCanvas, FishRunTank3D, PenguinChibiBuilder, PenguinModel, CardMesh, ChipStack3D
 ├── poker/             # Motor Texas Hold'em + tests
 ├── slots/             # Motor Glacial Slots + tests
 ├── blackjack/         # Motor Blackjack (6 barajas) + tests
 ├── roulette/          # Motor Ruleta Europea (0-36) + tests
 ├── plinko/            # Motor físico Plinko + tests
-├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los 5 juegos)
-└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud, PlinkoHud)
+├── scratch/           # Motor Glacial Scratch (3 niveles, 3x3) + tests
+├── fishrun/           # Motor Glacial Fish Run (step-multiplier / Cash-Out) + tests
+├── mines/             # Motor Glacial Mines (5x5 combinatorio, 1-24 minas, Cash-Out) + tests
+├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los juegos)
+└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud, PlinkoHud, ScratchHud, FishRunHud, MinesHud)
 ```
 
 ---
@@ -78,6 +125,6 @@ src/
 ```bash
 npm install
 npm run dev      # Servidor de desarrollo
-npm test         # Tests unitarios (Póker + Slots + Blackjack + Ruleta + Plinko)
+npm test         # Tests unitarios (Póker + Slots + Blackjack + Ruleta + Plinko + Scratch + Fish Run)
 npm run build    # Compilación para producción (base: '/pingu-gambler/')
 ```

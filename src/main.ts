@@ -1,14 +1,22 @@
 import './style.css';
 import { SoundEngine } from './audio/soundEngine';
 import { BlackjackEngine } from './blackjack/blackjackEngine';
+import { DiceEngine } from './dice/diceEngine';
+import { FishRunEngine } from './fishrun/fishRunEngine';
+import { MinesEngine } from './mines/minesEngine';
 import { PlinkoEngine } from './plinko/plinkoEngine';
 import { PokerEngine } from './poker/engine';
 import { RouletteEngine } from './roulette/rouletteEngine';
+import { ScratchEngine } from './scratch/scratchEngine';
 import { SlotsEngine } from './slots/slotsEngine';
 import { BlackjackHud } from './ui/blackjackHud';
+import { DiceHud } from './ui/diceHud';
+import { FishRunHud } from './ui/fishRunHud';
+import { MinesHud } from './ui/minesHud';
 import { PlinkoHud } from './ui/plinkoHud';
 import { PokerHud } from './ui/pokerHud';
 import { RouletteHud } from './ui/rouletteHud';
+import { ScratchHud } from './ui/scratchHud';
 import { SlotsHud } from './ui/slotsHud';
 import { CasinoWorld } from './world3d/casinoWorld';
 import { GameId, InteractZone, NpcSeatInfo, WorldChairTarget, WorldMode } from './world3d/types';
@@ -66,7 +74,7 @@ appRoot.innerHTML = `
         <span class="hint-sep">·</span>
         <span><kbd>F</kbd> Echar / Llamar NPCs</span>
         <span class="hint-sep">·</span>
-        <span>Póker · Slots · Blackjack · Ruleta · Plinko</span>
+        <span>Póker · Slots · Blackjack · Ruleta · Plinko · Rasca · Fish Run · Dice · Mines</span>
       </div>
     </div>
   </div>
@@ -76,6 +84,10 @@ appRoot.innerHTML = `
   <div id="blackjack-overlay" class="poker-overlay blackjack-overlay" aria-hidden="true"></div>
   <div id="roulette-overlay" class="poker-overlay roulette-overlay" aria-hidden="true"></div>
   <div id="plinko-overlay" class="poker-overlay plinko-overlay" aria-hidden="true"></div>
+  <div id="scratch-overlay" class="poker-overlay scratch-overlay" aria-hidden="true"></div>
+  <div id="fishrun-overlay" class="poker-overlay fishrun-overlay" aria-hidden="true"></div>
+  <div id="dice-overlay" class="poker-overlay dice-overlay" aria-hidden="true"></div>
+  <div id="mines-overlay" class="poker-overlay mines-overlay" aria-hidden="true"></div>
 `;
 
 const canvasRoot = document.getElementById('world-canvas-root')!;
@@ -85,6 +97,10 @@ const slotsOverlay = document.getElementById('slots-overlay')!;
 const blackjackOverlay = document.getElementById('blackjack-overlay')!;
 const rouletteOverlay = document.getElementById('roulette-overlay')!;
 const plinkoOverlay = document.getElementById('plinko-overlay')!;
+const scratchOverlay = document.getElementById('scratch-overlay')!;
+const fishRunOverlay = document.getElementById('fishrun-overlay')!;
+const diceOverlay = document.getElementById('dice-overlay')!;
+const minesOverlay = document.getElementById('mines-overlay')!;
 const interactPrompt = document.getElementById('zone-interact-prompt') as HTMLButtonElement;
 const interactLabel = document.getElementById('zone-interact-label')!;
 const chairPrompt = document.getElementById('chair-interact-prompt') as HTMLButtonElement;
@@ -101,6 +117,10 @@ const slotsEngine = new SlotsEngine();
 const blackjackEngine = new BlackjackEngine();
 const rouletteEngine = new RouletteEngine();
 const plinkoEngine = new PlinkoEngine();
+const scratchEngine = new ScratchEngine();
+const fishRunEngine = new FishRunEngine();
+const diceEngine = new DiceEngine();
+const minesEngine = new MinesEngine();
 
 const syncExploreHud = () => {
   exploreChipsValue.textContent = pokerEngine.getHumanChips().toLocaleString('es-ES');
@@ -122,6 +142,10 @@ const refreshAllHuds = () => {
   blackjackHud.refresh();
   rouletteHud.refresh();
   plinkoHud.refresh();
+  scratchHud.refresh();
+  fishRunHud.refresh();
+  diceHud.refresh();
+  minesHud.refresh();
 };
 
 const pokerHud = new PokerHud(pokerOverlay, pokerEngine, sound, {
@@ -219,8 +243,105 @@ const plinkoHud = new PlinkoHud(plinkoOverlay, plinkoEngine, pokerEngine, sound,
     casinoWorld?.setPlinkoNpcOccupied(seatIndex, occupied) ?? false,
 });
 
+const scratchHud = new ScratchHud(scratchOverlay, scratchEngine, pokerEngine, sound, {
+  onStandUp: () => {
+    casinoWorld.standUpToExplore();
+  },
+  onSoundToggle: refreshAllHuds,
+  onSelectTierPreview: (tierId) => {
+    casinoWorld?.setScratchTierPreview(tierId);
+  },
+  onTicketPurchased: (ticket) => {
+    casinoWorld?.loadScratchTicket(ticket);
+  },
+  onTriggerAutoReveal: () => {
+    casinoWorld?.triggerScratchAutoReveal();
+  },
+  onTicketRevealed: (winTier) => {
+    casinoWorld?.triggerScratchVendorReaction(winTier);
+  },
+});
+
+const fishRunHud = new FishRunHud(fishRunOverlay, fishRunEngine, pokerEngine, sound, {
+  onStandUp: () => {
+    casinoWorld.standUpToExplore();
+  },
+  onSoundToggle: refreshAllHuds,
+  onRiskChange: (risk) => {
+    casinoWorld?.rebuildFishRunRisk(risk);
+  },
+  onStartRound3D: (risk) => {
+    casinoWorld?.startFishRunVisual(risk);
+  },
+  onSafeStep3D: (step, multiplier, isMaxWin) => {
+    casinoWorld?.triggerFishRunSafeStep(step, multiplier, isMaxWin);
+  },
+  onCashOut3D: (step, multiplier, payout) => {
+    casinoWorld?.triggerFishRunCashOut(step, multiplier, payout);
+  },
+  onPredatorDefeat3D: (failedStep, species, onComplete) => {
+    casinoWorld?.triggerFishRunPredatorDefeat(failedStep, species, onComplete);
+  },
+  isPredatorAnimating: () => casinoWorld?.isFishRunPredatorAnimating() ?? false,
+  getNpcSeats: (): NpcSeatInfo[] =>
+    (casinoWorld?.getFishRunNpcSeats() ?? []).map((s) => ({
+      game: 'fishrun',
+      seatIndex: s.seatIndex,
+      seatLabel: s.seatLabel,
+      npcName: s.npcName,
+      occupied: s.occupied,
+      extraInfo: 'Anima tu travesía junto al canal',
+    })),
+  onSetNpcOccupied: (seatIndex, occupied) =>
+    casinoWorld?.setFishRunNpcOccupied(seatIndex, occupied) ?? false,
+});
+
+const diceHud = new DiceHud(diceOverlay, diceEngine, pokerEngine, sound, {
+  onStandUp: () => {
+    casinoWorld.standUpToExplore();
+  },
+  onSoundToggle: refreshAllHuds,
+  onSyncMetrics3D: (metrics) => {
+    casinoWorld?.syncDiceMetrics(metrics);
+  },
+  onStartRoll3D: (result, onComplete) => {
+    casinoWorld.triggerDiceRoll(result, onComplete);
+  },
+});
+
+const minesHud = new MinesHud(minesOverlay, minesEngine, pokerEngine, sound, {
+  onStandUp: () => {
+    casinoWorld.standUpToExplore();
+  },
+  onSoundToggle: refreshAllHuds,
+  onSyncBoard3D: (state, event, changedIndex) => {
+    casinoWorld?.syncMinesBoard(state, event, changedIndex);
+  },
+  getNpcSeats: (): NpcSeatInfo[] =>
+    (casinoWorld?.getMinesNpcSeats() ?? []).map((s) => ({
+      game: 'mines',
+      seatIndex: s.seatIndex,
+      seatLabel: s.seatLabel,
+      npcName: s.npcName,
+      occupied: s.occupied,
+      extraInfo: 'Observa tu partida de Mines',
+    })),
+  onSetNpcOccupied: (seatIndex, occupied) =>
+    casinoWorld?.setMinesNpcOccupied(seatIndex, occupied) ?? false,
+});
+
 const hideAllGameOverlays = () => {
-  for (const ov of [pokerOverlay, slotsOverlay, blackjackOverlay, rouletteOverlay, plinkoOverlay]) {
+  for (const ov of [
+    pokerOverlay,
+    slotsOverlay,
+    blackjackOverlay,
+    rouletteOverlay,
+    plinkoOverlay,
+    scratchOverlay,
+    fishRunOverlay,
+    diceOverlay,
+    minesOverlay,
+  ]) {
     ov.classList.remove('is-visible');
     ov.setAttribute('aria-hidden', 'true');
   }
@@ -229,6 +350,10 @@ const hideAllGameOverlays = () => {
   blackjackHud.setActive(false);
   rouletteHud.setActive(false);
   plinkoHud.setActive(false);
+  scratchHud.setActive(false);
+  fishRunHud.setActive(false);
+  diceHud.setActive(false);
+  minesHud.setActive(false);
 };
 
 const handleModeChange = (mode: WorldMode) => {
@@ -242,6 +367,10 @@ const handleModeChange = (mode: WorldMode) => {
     mode === 'transition_to_blackjack' ||
     mode === 'transition_to_roulette' ||
     mode === 'transition_to_plinko' ||
+    mode === 'transition_to_scratch' ||
+    mode === 'transition_to_fishrun' ||
+    mode === 'transition_to_dice' ||
+    mode === 'transition_to_mines' ||
     mode === 'transition_to_explore'
   ) {
     exploreHud.classList.remove('is-visible');
@@ -279,6 +408,30 @@ const handleModeChange = (mode: WorldMode) => {
     plinkoOverlay.classList.add('is-visible');
     plinkoOverlay.setAttribute('aria-hidden', 'false');
     plinkoHud.setActive(true);
+  } else if (mode === 'scratch') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    scratchOverlay.classList.add('is-visible');
+    scratchOverlay.setAttribute('aria-hidden', 'false');
+    scratchHud.setActive(true);
+  } else if (mode === 'fishrun') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    fishRunOverlay.classList.add('is-visible');
+    fishRunOverlay.setAttribute('aria-hidden', 'false');
+    fishRunHud.setActive(true);
+  } else if (mode === 'dice') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    diceOverlay.classList.add('is-visible');
+    diceOverlay.setAttribute('aria-hidden', 'false');
+    diceHud.setActive(true);
+  } else if (mode === 'mines') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    minesOverlay.classList.add('is-visible');
+    minesOverlay.setAttribute('aria-hidden', 'false');
+    minesHud.setActive(true);
   }
 };
 
@@ -297,6 +450,18 @@ const handleProximityChange = (zone: InteractZone) => {
     interactPrompt.hidden = false;
   } else if (zone === 'plinko') {
     interactLabel.textContent = 'Jugar a Plinko';
+    interactPrompt.hidden = false;
+  } else if (zone === 'scratch') {
+    interactLabel.textContent = 'Comprar Rasca y Gana';
+    interactPrompt.hidden = false;
+  } else if (zone === 'fishrun') {
+    interactLabel.textContent = 'Jugar a Glacial Fish Run';
+    interactPrompt.hidden = false;
+  } else if (zone === 'dice') {
+    interactLabel.textContent = 'Jugar a Dice';
+    interactPrompt.hidden = false;
+  } else if (zone === 'mines') {
+    interactLabel.textContent = 'Jugar a Mines';
     interactPrompt.hidden = false;
   } else {
     interactPrompt.hidden = true;
@@ -341,6 +506,14 @@ const resolveChairState = (
     const s = casinoWorld?.getPlinkoNpcSeats()[seatIndex];
     return s ? { npcName: s.npcName, occupied: s.occupied } : null;
   }
+  if (game === 'fishrun') {
+    const s = casinoWorld?.getFishRunNpcSeats()[seatIndex];
+    return s ? { npcName: s.npcName, occupied: s.occupied } : null;
+  }
+  if (game === 'mines') {
+    const s = casinoWorld?.getMinesNpcSeats()[seatIndex];
+    return s ? { npcName: s.npcName, occupied: s.occupied } : null;
+  }
   return null;
 };
 
@@ -364,6 +537,12 @@ const handleChairAction = (chair: WorldChairTarget) => {
   } else if (chair.game === 'plinko') {
     changed = casinoWorld.setPlinkoNpcOccupied(chair.seatIndex, nextOccupied);
     if (changed) plinkoHud.refresh();
+  } else if (chair.game === 'fishrun') {
+    changed = casinoWorld.setFishRunNpcOccupied(chair.seatIndex, nextOccupied);
+    if (changed) fishRunHud.refresh();
+  } else if (chair.game === 'mines') {
+    changed = casinoWorld.setMinesNpcOccupied(chair.seatIndex, nextOccupied);
+    if (changed) minesHud.refresh();
   }
 
   if (changed) {
@@ -404,6 +583,12 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
     if (stepOut.landings.length > 0) {
       plinkoHud.handleLandings(stepOut.landings);
     }
+  },
+  onScratchProgress: (progress) => {
+    scratchHud.handleScratchProgress(progress);
+  },
+  onMinesTileClick: (tileIndex) => {
+    minesHud.handleTileClick(tileIndex);
   },
   onQualityChange: (preset, tier) => {
     const labels: Record<string, string> = {
