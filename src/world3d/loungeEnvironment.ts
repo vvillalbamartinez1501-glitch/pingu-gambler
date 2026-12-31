@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
 import { createPenguin3D } from './penguinMesh';
+import { Plinko3DAudioHooks, PlinkoBoard3D } from './plinkoBoard3D';
 import { PokerTable3D, PokerTable3DAudioHooks } from './pokerTable3D';
 import { Roulette3DAudioHooks, RouletteTable3D } from './rouletteTable3D';
 import { SlotMachine3D, SlotMachineAudioHooks } from './slotMachine3D';
@@ -74,7 +75,8 @@ export function buildIcebergLounge(
   pokerAudioHooks: PokerTable3DAudioHooks = {},
   slotAudioHooks: SlotMachineAudioHooks = {},
   blackjackAudioHooks: Blackjack3DAudioHooks = {},
-  rouletteAudioHooks: Roulette3DAudioHooks = {}
+  rouletteAudioHooks: Roulette3DAudioHooks = {},
+  plinkoAudioHooks: Plinko3DAudioHooks = {}
 ): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
@@ -578,6 +580,37 @@ export function buildIcebergLounge(
     },
   });
 
+  // ===== 8c. Grand VIP Glacial Plinko 3D Wall (North) =====
+  const plinkoCenter = new THREE.Vector3(0, 0, -11.4);
+  const plinkoBoard = new PlinkoBoard3D(plinkoAudioHooks);
+  plinkoBoard.group.position.copy(plinkoCenter);
+  scene.add(plinkoBoard.group);
+  colliders.push({ kind: 'box', minX: -2.4, maxX: 2.4, minZ: -12.3, maxZ: -10.5 });
+
+  const plStandWorld = plinkoBoard.getStandPosWorld().pos;
+  const plinkoBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xa78bfa,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  plinkoBeaconRing.rotation.x = -Math.PI / 2;
+  plinkoBeaconRing.position.set(plStandWorld.x, 0.02, plStandWorld.z);
+  scene.add(plinkoBeaconRing);
+
+  animatedEntities.push({
+    update: (elapsed, dt) => {
+      plinkoBoard.update(elapsed, dt);
+      const s = 1 + Math.sin(elapsed * 3.1 + 4.8) * 0.07;
+      plinkoBeaconRing.scale.set(s, s, 1);
+      (plinkoBeaconRing.material as THREE.MeshBasicMaterial).opacity =
+        0.42 + Math.sin(elapsed * 3.1 + 4.8) * 0.22;
+    },
+  });
+
   // ===== 9. Roaming Ambient Penguin Guests =====
   const guest1 = createPenguin3D('tophat', { scale: 0.92 });
   scene.add(guest1.group);
@@ -635,5 +668,9 @@ export function buildIcebergLounge(
     rouletteCenter,
     rouletteInteractRadius: 5.1,
     rouletteBeaconRing,
+    plinkoBoard,
+    plinkoCenter,
+    plinkoInteractRadius: 4.9,
+    plinkoBeaconRing,
   };
 }

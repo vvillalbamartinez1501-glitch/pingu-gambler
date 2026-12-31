@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
 import { BlackjackEvent, BlackjackState } from '../blackjack/blackjackEngine';
+import {
+  PlinkoBall,
+  PlinkoLandingResult,
+  PlinkoPeg,
+  PlinkoPegHitEvent,
+} from '../plinko/plinkoEngine';
 import { GameEvent, GameState } from '../poker/types';
 import { PlacedBet, RouletteBetSpot, RouletteSpinResult } from '../roulette/rouletteEngine';
 import { SpinOutcome } from '../slots/slotsEngine';
@@ -17,6 +23,8 @@ export interface CasinoWorldCallbacks {
   onSlotLeverPull?: () => void;
   onRouletteSpotClick?: (spot: RouletteBetSpot, button: 'left' | 'right') => void;
   onRouletteSpotHover?: (spot: RouletteBetSpot | null) => void;
+  onPlinkoDropClick?: (dropXNorm: number) => void;
+  onPlinkoFrame?: (dt: number) => void;
 }
 
 export class CasinoWorld {
@@ -118,6 +126,11 @@ export class CasinoWorld {
         onBallTick: (intensity) => this.sound.playBallTick(intensity),
         onWin: () => this.sound.playWin(),
         onLose: () => this.sound.playFold(),
+      },
+      {
+        onPegHit: (row, totalRows) => this.sound.playPlinkoPeg(row, totalRows),
+        onWin: (tier) => this.sound.playSlotWin(tier),
+        onLose: () => this.sound.playFold(),
       }
     );
 
@@ -172,6 +185,28 @@ export class CasinoWorld {
     this.lounge.rouletteTable.syncBets(bets);
   }
 
+  public rebuildPlinkoBoard(
+    pegs: PlinkoPeg[],
+    multipliers: number[],
+    pegRadiusNorm: number,
+    ballRadiusNorm: number
+  ): void {
+    this.lounge.plinkoBoard.rebuildLayout(pegs, multipliers, pegRadiusNorm, ballRadiusNorm);
+  }
+
+  public syncPlinkoStep(
+    activeBalls: PlinkoBall[],
+    pegHits: PlinkoPegHitEvent[],
+    landings: PlinkoLandingResult[]
+  ): void {
+    this.lounge.plinkoBoard.syncBallsAndEvents(
+      activeBalls,
+      pegHits,
+      landings,
+      this.mode === 'plinko'
+    );
+  }
+
   public triggerRouletteSpin(
     result: RouletteSpinResult,
     onComplete: (res: RouletteSpinResult) => void
@@ -209,6 +244,8 @@ export class CasinoWorld {
       this.sitAtBlackjackTable();
     } else if (this.activeZone === 'roulette') {
       this.sitAtRouletteTable();
+    } else if (this.activeZone === 'plinko') {
+      this.focusPlinkoBoard();
     }
   }
 
@@ -319,6 +356,32 @@ export class CasinoWorld {
     this.callbacks.onModeChange(this.mode);
   }
 
+  public focusPlinkoBoard(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'plinko';
+    this.mode = 'transition_to_plinko';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.plinkoBoard.getCameraWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.85;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.plinkoBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
   public standUpToExplore(): void {
     if (
       this.mode !== 'poker' &&
@@ -328,7 +391,9 @@ export class CasinoWorld {
       this.mode !== 'blackjack' &&
       this.mode !== 'transition_to_blackjack' &&
       this.mode !== 'roulette' &&
-      this.mode !== 'transition_to_roulette'
+      this.mode !== 'transition_to_roulette' &&
+      this.mode !== 'plinko' &&
+      this.mode !== 'transition_to_plinko'
     ) {
       return;
     }
@@ -356,6 +421,12 @@ export class CasinoWorld {
       this.player.cameraYaw = stand.cameraYaw;
       this.player.cameraPitch = 0.34;
       this.lounge.rouletteBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'plinko') {
+      const stand = this.lounge.plinkoBoard.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.32;
+      this.lounge.plinkoBeaconRing.visible = true;
     } else {
       this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
       this.player.cameraYaw = 0;
@@ -402,6 +473,16 @@ export class CasinoWorld {
     }
   };
 
+  private raycastPlinkoDropX(clientX: number, clientY: number): number | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObject(this.lounge.plinkoBoard.dropHitMesh, false);
+    if (hits.length === 0) return null;
+    return this.lounge.plinkoBoard.worldPointToDropNormX(hits[0].point);
+  }
+
   private handleCanvasPointerDown = (e: PointerEvent): void => {
     if (this.mode === 'slots' && e.button === 0) {
       if (this.raycastLever(e.clientX, e.clientY)) {
@@ -414,6 +495,14 @@ export class CasinoWorld {
       const hit = this.raycastRouletteSpot(e.clientX, e.clientY);
       if (hit) {
         this.callbacks.onRouletteSpotClick?.(hit.spot, e.button === 2 ? 'right' : 'left');
+      }
+      return;
+    }
+
+    if (this.mode === 'plinko' && e.button === 0) {
+      const dropX = this.raycastPlinkoDropX(e.clientX, e.clientY);
+      if (dropX !== null) {
+        this.callbacks.onPlinkoDropClick?.(dropX);
       }
     }
   };
@@ -442,6 +531,14 @@ export class CasinoWorld {
       if (nextId !== this.lastHoveredSpotId) {
         this.lastHoveredSpotId = nextId;
         this.callbacks.onRouletteSpotHover?.(hit ? hit.spot : null);
+      }
+    } else if (this.mode === 'plinko') {
+      const dropX = this.raycastPlinkoDropX(e.clientX, e.clientY);
+      if (dropX !== null) {
+        this.lounge.plinkoBoard.setDropIndicatorX(dropX);
+        this.renderer.domElement.style.cursor = 'pointer';
+      } else {
+        this.renderer.domElement.style.cursor = 'default';
       }
     }
   };
@@ -478,6 +575,9 @@ export class CasinoWorld {
       entity.update(elapsed, dt);
     }
 
+    // Step Plinko physics smoothly at 60 FPS whenever active
+    this.callbacks.onPlinkoFrame?.(dt);
+
     if (this.mode === 'explore') {
       this.player.update(
         dt,
@@ -492,6 +592,7 @@ export class CasinoWorld {
       const distSlots = this.player.position.distanceTo(this.lounge.slotsCenter);
       const distBj = this.player.position.distanceTo(this.lounge.blackjackCenter);
       const distRl = this.player.position.distanceTo(this.lounge.rouletteCenter);
+      const distPl = this.player.position.distanceTo(this.lounge.plinkoCenter);
       let nextZone: InteractZone = null;
       if (distSlots <= this.lounge.slotsInteractRadius) {
         nextZone = 'slots';
@@ -499,6 +600,8 @@ export class CasinoWorld {
         nextZone = 'blackjack';
       } else if (distRl <= this.lounge.rouletteInteractRadius) {
         nextZone = 'roulette';
+      } else if (distPl <= this.lounge.plinkoInteractRadius) {
+        nextZone = 'plinko';
       } else if (distPoker <= this.lounge.pokerInteractRadius) {
         nextZone = 'poker';
       }
@@ -513,6 +616,7 @@ export class CasinoWorld {
       this.mode === 'transition_to_slots' ||
       this.mode === 'transition_to_blackjack' ||
       this.mode === 'transition_to_roulette' ||
+      this.mode === 'transition_to_plinko' ||
       this.mode === 'transition_to_explore'
     ) {
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);
@@ -531,6 +635,8 @@ export class CasinoWorld {
           this.mode = 'blackjack';
         } else if (this.mode === 'transition_to_roulette') {
           this.mode = 'roulette';
+        } else if (this.mode === 'transition_to_plinko') {
+          this.mode = 'plinko';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -623,6 +729,24 @@ export class CasinoWorld {
         this.rouletteCamLook.x + rightX * this.smoothParallaxX * 0.2,
         this.rouletteCamLook.y - this.smoothParallaxY * 0.08,
         this.rouletteCamLook.z + rightZ * this.smoothParallaxX * 0.2
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'plinko') {
+      // Front slightly inclined view of Glacial Plinko board with subtle mouse parallax
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const base = this.lounge.plinkoBoard.getCameraWorld();
+      this.camera.position.set(
+        base.pos.x + this.smoothParallaxX * 0.14,
+        base.pos.y - this.smoothParallaxY * 0.08 + Math.sin(elapsed * 0.75) * 0.01,
+        base.pos.z
+      );
+      this.currentLook.set(
+        base.lookAt.x + this.smoothParallaxX * 0.22,
+        base.lookAt.y - this.smoothParallaxY * 0.1,
+        base.lookAt.z
       );
       this.camera.lookAt(this.currentLook);
     }
