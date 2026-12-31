@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
 import { createPenguin3D } from './penguinMesh';
 import { PokerTable3D, PokerTable3DAudioHooks } from './pokerTable3D';
 import { SlotMachine3D, SlotMachineAudioHooks } from './slotMachine3D';
@@ -70,7 +71,8 @@ function createSnowParticleTexture(): THREE.CanvasTexture {
 export function buildIcebergLounge(
   scene: THREE.Scene,
   pokerAudioHooks: PokerTable3DAudioHooks = {},
-  slotAudioHooks: SlotMachineAudioHooks = {}
+  slotAudioHooks: SlotMachineAudioHooks = {},
+  blackjackAudioHooks: Blackjack3DAudioHooks = {}
 ): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
@@ -509,11 +511,41 @@ export function buildIcebergLounge(
     },
   });
 
-  // ===== 8. Lounge Sofas & Ice Coffee Tables (South-West & South-East) =====
-  const sofaZones = [
-    { x: -8.6, z: 6.4, rot: Math.PI / 4 },
-    { x: 8.6, z: 6.4, rot: -Math.PI / 4 },
-  ];
+  // ===== 8. VIP Blackjack 3D Table (South-West) & Lounge Sofa (South-East) =====
+  const blackjackCenter = new THREE.Vector3(-7.6, 0, 5.2);
+  const blackjackTable = new BlackjackTable3D(blackjackAudioHooks);
+  blackjackTable.group.position.copy(blackjackCenter);
+  blackjackTable.group.rotation.y = Math.PI * 0.72;
+  scene.add(blackjackTable.group);
+  colliders.push({ kind: 'circle', x: blackjackCenter.x, z: blackjackCenter.z, radius: 2.55 });
+
+  // Glowing emerald/gold floor beacon ring in front of the Blackjack VIP seat
+  const bjStandWorld = blackjackTable.getStandPosWorld().pos;
+  const blackjackBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0x10b981,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  blackjackBeaconRing.rotation.x = -Math.PI / 2;
+  blackjackBeaconRing.position.set(bjStandWorld.x, 0.02, bjStandWorld.z);
+  scene.add(blackjackBeaconRing);
+
+  animatedEntities.push({
+    update: (elapsed, dt) => {
+      blackjackTable.update(elapsed, dt);
+      const s = 1 + Math.sin(elapsed * 3.1 + 2.4) * 0.07;
+      blackjackBeaconRing.scale.set(s, s, 1);
+      (blackjackBeaconRing.material as THREE.MeshBasicMaterial).opacity =
+        0.42 + Math.sin(elapsed * 3.1 + 2.4) * 0.22;
+    },
+  });
+
+  // South-East Lounge Sofa & Ice Coffee Table
+  const sofaZones = [{ x: 8.6, z: 6.4, rot: -Math.PI / 4 }];
 
   for (const zone of sofaZones) {
     const zg = new THREE.Group();
@@ -589,5 +621,9 @@ export function buildIcebergLounge(
     slotsCameraPos: new THREE.Vector3(7.55, 1.56, -2.2),
     slotsCameraLookAt: new THREE.Vector3(10.1, 1.48, -2.2),
     slotsBeaconRing,
+    blackjackTable,
+    blackjackCenter,
+    blackjackInteractRadius: 4.9,
+    blackjackBeaconRing,
   };
 }

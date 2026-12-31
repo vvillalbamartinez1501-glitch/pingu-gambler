@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
+import { BlackjackEvent, BlackjackState } from '../blackjack/blackjackEngine';
 import { GameEvent, GameState } from '../poker/types';
 import { SpinOutcome } from '../slots/slotsEngine';
 import { buildIcebergLounge } from './loungeEnvironment';
@@ -98,6 +99,12 @@ export class CasinoWorld {
         onReelStop: (idx) => this.sound.playReelStop(idx),
         onWin: (tier) => this.sound.playSlotWin(tier),
         onCoinClatter: (count) => this.sound.playCoinClatter(count),
+      },
+      {
+        onCardSlide: () => this.sound.playCardDeal(),
+        onChipLand: () => this.sound.playChipBet(),
+        onWin: () => this.sound.playWin(),
+        onLose: () => this.sound.playFold(),
       }
     );
 
@@ -109,11 +116,7 @@ export class CasinoWorld {
       },
       onInteract: () => {
         if (this.mode !== 'explore') return;
-        if (this.activeZone === 'poker') {
-          this.sitAtPokerTable();
-        } else if (this.activeZone === 'slots') {
-          this.focusSlotMachine();
-        }
+        this.interactWithActiveZone();
       },
     });
 
@@ -143,6 +146,14 @@ export class CasinoWorld {
     this.lounge.pokerTable.syncState(state, event, this.mode === 'poker');
   }
 
+  public syncBlackjackState(
+    state: BlackjackState,
+    humanChips: number,
+    event?: BlackjackEvent
+  ): void {
+    this.lounge.blackjackTable.syncState(state, humanChips, event, this.mode === 'blackjack');
+  }
+
   public triggerSlotSpinAnimation(
     outcome: SpinOutcome,
     onFinished: (outcome: SpinOutcome) => void
@@ -156,6 +167,8 @@ export class CasinoWorld {
       this.sitAtPokerTable();
     } else if (this.activeZone === 'slots') {
       this.focusSlotMachine();
+    } else if (this.activeZone === 'blackjack') {
+      this.sitAtBlackjackTable();
     }
   }
 
@@ -210,12 +223,40 @@ export class CasinoWorld {
     this.callbacks.onModeChange(this.mode);
   }
 
+  public sitAtBlackjackTable(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'blackjack';
+    this.mode = 'transition_to_blackjack';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.blackjackTable.getFirstPersonCameraWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.85;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.blackjackBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
   public standUpToExplore(): void {
     if (
       this.mode !== 'poker' &&
       this.mode !== 'transition_to_poker' &&
       this.mode !== 'slots' &&
-      this.mode !== 'transition_to_slots'
+      this.mode !== 'transition_to_slots' &&
+      this.mode !== 'blackjack' &&
+      this.mode !== 'transition_to_blackjack'
     ) {
       return;
     }
@@ -230,6 +271,12 @@ export class CasinoWorld {
       this.player.cameraYaw = -Math.PI / 2;
       this.player.cameraPitch = 0.32;
       this.lounge.slotsBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'blackjack') {
+      const stand = this.lounge.blackjackTable.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.34;
+      this.lounge.blackjackBeaconRing.visible = true;
     } else {
       this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
       this.player.cameraYaw = 0;
@@ -329,9 +376,12 @@ export class CasinoWorld {
 
       const distPoker = this.player.position.distanceTo(this.lounge.pokerTableCenter);
       const distSlots = this.player.position.distanceTo(this.lounge.slotsCenter);
+      const distBj = this.player.position.distanceTo(this.lounge.blackjackCenter);
       let nextZone: InteractZone = null;
       if (distSlots <= this.lounge.slotsInteractRadius) {
         nextZone = 'slots';
+      } else if (distBj <= this.lounge.blackjackInteractRadius) {
+        nextZone = 'blackjack';
       } else if (distPoker <= this.lounge.pokerInteractRadius) {
         nextZone = 'poker';
       }
@@ -344,6 +394,7 @@ export class CasinoWorld {
     } else if (
       this.mode === 'transition_to_poker' ||
       this.mode === 'transition_to_slots' ||
+      this.mode === 'transition_to_blackjack' ||
       this.mode === 'transition_to_explore'
     ) {
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);
@@ -358,6 +409,8 @@ export class CasinoWorld {
           this.mode = 'poker';
         } else if (this.mode === 'transition_to_slots') {
           this.mode = 'slots';
+        } else if (this.mode === 'transition_to_blackjack') {
+          this.mode = 'blackjack';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -402,6 +455,28 @@ export class CasinoWorld {
         this.lounge.slotsCameraLookAt.x,
         this.lounge.slotsCameraLookAt.y + this.shakeVec.y * 0.6,
         this.lounge.slotsCameraLookAt.z + this.shakeVec.x * 0.6
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'blackjack') {
+      // First-person Blackjack camera with smooth local-right mouse parallax
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const base = this.lounge.blackjackTable.getFirstPersonCameraWorld();
+      const rotY = this.lounge.blackjackTable.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+
+      this.camera.position.set(
+        base.pos.x + rightX * this.smoothParallaxX * 0.1,
+        base.pos.y - this.smoothParallaxY * 0.05 + Math.sin(elapsed * 0.8) * 0.01,
+        base.pos.z + rightZ * this.smoothParallaxX * 0.1
+      );
+      this.currentLook.set(
+        base.lookAt.x + rightX * this.smoothParallaxX * 0.48,
+        base.lookAt.y - this.smoothParallaxY * 0.2,
+        base.lookAt.z + rightZ * this.smoothParallaxX * 0.48
       );
       this.camera.lookAt(this.currentLook);
     }
