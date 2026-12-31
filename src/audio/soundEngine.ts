@@ -479,4 +479,45 @@ export class SoundEngine {
       osc.stop(t + 0.085);
     }
   }
+
+  /** Crisp ivory ball click against brass roulette wheel pockets */
+  public playBallTick(intensity = 0.7): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1950 + Math.random() * 280, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.025);
+
+    const vol = Math.max(0.015, Math.min(0.12, intensity * 0.095));
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.03);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.035);
+  }
+
+  /** Soft subtle reverse-clink when removing/clearing chips */
+  public playChipRemove(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1850, now);
+    osc.frequency.exponentialRampToValueAtTime(1120, now + 0.06);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
 }
