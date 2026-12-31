@@ -8,23 +8,34 @@ import {
   PlinkoPegHitEvent,
 } from '../plinko/plinkoEngine';
 import { GameEvent, GameState } from '../poker/types';
-import { PlacedBet, RouletteBetSpot, RouletteSpinResult } from '../roulette/rouletteEngine';
+import { PlacedBet, RouletteBetSpot, RouletteNpcSeat, RouletteSpinResult } from '../roulette/rouletteEngine';
 import { SpinOutcome } from '../slots/slotsEngine';
 import { buildIcebergLounge } from './loungeEnvironment';
+import { disposeChibiPenguinResources } from './penguinChibiBuilder';
+import {
+  EffectiveTier,
+  PerformanceManager,
+  PerformanceSettings,
+  QualityPreset,
+} from './perfManager';
 import { PlayerController } from './playerController';
 import { SeatScreenAnchor } from './pokerTable3D';
 import { RouletteCameraFocus, RouletteHitInfo } from './rouletteTable3D';
-import { InteractZone, LoungeSceneData, WorldMode } from './types';
+import { GameId, InteractZone, LoungeSceneData, WorldChairTarget, WorldMode } from './types';
 
 export interface CasinoWorldCallbacks {
   onModeChange: (mode: WorldMode) => void;
   onProximityChange: (zone: InteractZone) => void;
+  onNearbyChairChange?: (chair: WorldChairTarget | null) => void;
+  onChairAction?: (chair: WorldChairTarget) => void;
+  resolveChairState?: (game: GameId, seatIndex: number) => { npcName: string; occupied: boolean } | null;
   onSeatAnchorsUpdate?: (anchors: SeatScreenAnchor[]) => void;
   onSlotLeverPull?: () => void;
   onRouletteSpotClick?: (spot: RouletteBetSpot, button: 'left' | 'right') => void;
   onRouletteSpotHover?: (spot: RouletteBetSpot | null) => void;
   onPlinkoDropClick?: (dropXNorm: number) => void;
   onPlinkoFrame?: (dt: number) => void;
+  onQualityChange?: (preset: QualityPreset, tier: EffectiveTier) => void;
 }
 
 export class CasinoWorld {
@@ -36,12 +47,21 @@ export class CasinoWorld {
   private readonly player: PlayerController;
   private readonly sound: SoundEngine;
   private readonly callbacks: CasinoWorldCallbacks;
+  private readonly perf: PerformanceManager;
 
   private mode: WorldMode = 'explore';
   private activeZone: InteractZone = null;
+  private nearbyChair: WorldChairTarget | null = null;
+  private lastNearbyChairKey = '';
+  private readonly chairHighlightRing: THREE.Mesh;
   private returnFromZone: InteractZone = 'poker';
   private animFrameId = 0;
   private clock = new THREE.Clock();
+  private frameCounter = 0;
+  private viewportWidth = 1;
+  private viewportHeight = 1;
+  private canvasRect: DOMRect;
+  private perfSettings: PerformanceSettings;
 
   // Smooth camera transition state
   private transitionProgress = 0;
@@ -63,6 +83,7 @@ export class CasinoWorld {
   private readonly pointerNdc = new THREE.Vector2();
   private readonly shakeVec = new THREE.Vector3();
   private leverDragStartY: number | null = null;
+  private leverPointerId: number | null = null;
   private rouletteFocus: RouletteCameraFocus = 'table';
   private rouletteCamPos = new THREE.Vector3();
   private rouletteCamLook = new THREE.Vector3();
@@ -81,24 +102,27 @@ export class CasinoWorld {
     this.scene.background = new THREE.Color(0x040d17);
     this.scene.fog = new THREE.FogExp2(0x05111d, 0.024);
 
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 90);
+    this.viewportWidth = container.clientWidth || window.innerWidth;
+    this.viewportHeight = container.clientHeight || window.innerHeight;
+    this.camera = new THREE.PerspectiveCamera(60, this.viewportWidth / this.viewportHeight, 0.1, 80);
+    this.updateResponsiveFov();
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(this.viewportWidth, this.viewportHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.14;
     this.renderer.domElement.className = 'casino-canvas';
     this.container.appendChild(this.renderer.domElement);
+    this.canvasRect = this.renderer.domElement.getBoundingClientRect();
 
-    // Build lounge with both PokerTable3D and Glacial Slots 3D synced to Web Audio
+    // Build lounge with all 5 3D stations synced to Web Audio
     this.lounge = buildIcebergLounge(
       this.scene,
       {
@@ -134,6 +158,17 @@ export class CasinoWorld {
       }
     );
 
+    // Adaptive performance manager (auto-scales DPR / shadow cadence if a PC struggles)
+    this.perf = new PerformanceManager((_settings, tier) => {
+      if (this.perf && this.renderer && this.lounge) {
+        this.perfSettings = this.perf.applyToRenderer(this.renderer, this.lounge.tableSpot);
+        this.renderer.shadowMap.needsUpdate = true;
+        this.callbacks.onQualityChange?.(this.perf.getPreset(), tier);
+      }
+    });
+    this.perfSettings = this.perf.applyToRenderer(this.renderer, this.lounge.tableSpot);
+    this.callbacks.onQualityChange?.(this.perf.getPreset(), this.perf.getEffectiveTier());
+
     this.player = new PlayerController(this.scene, this.renderer.domElement, {
       onFootstep: () => {
         if (this.mode === 'explore') {
@@ -144,16 +179,37 @@ export class CasinoWorld {
         if (this.mode !== 'explore') return;
         this.interactWithActiveZone();
       },
+      onChairAction: () => {
+        if (this.mode !== 'explore') return;
+        this.interactWithNearbyChair();
+      },
     });
+
+    // Subtle glowing floor ring under the nearest NPC chair in explore mode
+    this.chairHighlightRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.52, 0.66, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.chairHighlightRing.rotation.x = -Math.PI / 2;
+    this.chairHighlightRing.position.y = 0.025;
+    this.chairHighlightRing.visible = false;
+    this.scene.add(this.chairHighlightRing);
 
     this.player.syncCameraInstant(this.camera);
     this.currentLook.copy(this.player.getDesiredCameraState().lookAt);
 
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleResize);
     window.addEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.addEventListener('pointerdown', this.handleCanvasPointerDown);
     this.renderer.domElement.addEventListener('contextmenu', this.handleCanvasContextMenu);
     window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
     this.animate();
   }
 
@@ -163,6 +219,18 @@ export class CasinoWorld {
 
   public getActiveZone(): InteractZone {
     return this.activeZone;
+  }
+
+  public cycleQualityPreset(): QualityPreset {
+    return this.perf.cyclePreset();
+  }
+
+  public getQualityPreset(): QualityPreset {
+    return this.perf.getPreset();
+  }
+
+  public getEffectiveQualityTier(): EffectiveTier {
+    return this.perf.getEffectiveTier();
   }
 
   public setTouchMove(x: number, y: number): void {
@@ -183,6 +251,83 @@ export class CasinoWorld {
 
   public syncRouletteBets(bets: PlacedBet[]): void {
     this.lounge.rouletteTable.syncBets(bets);
+  }
+
+  public syncRouletteNpcSeats(seats: RouletteNpcSeat[]): void {
+    this.lounge.rouletteTable.syncNpcSeats(seats);
+  }
+
+  public getSlotsNpcSeats() {
+    return this.lounge.slotsNpcController.getNpcSeats();
+  }
+
+  public setSlotsNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    return this.lounge.slotsNpcController.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public getPlinkoNpcSeats() {
+    return this.lounge.plinkoBoard.getNpcSeats();
+  }
+
+  public setPlinkoNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    return this.lounge.plinkoBoard.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public interactWithNearbyChair(): void {
+    if (this.mode !== 'explore' || !this.nearbyChair) return;
+    this.sound.unlock();
+    this.callbacks.onChairAction?.(this.nearbyChair);
+    this.lastNearbyChairKey = '';
+  }
+
+  private findNearestNpcChair(): WorldChairTarget | null {
+    const candidates: Array<{
+      game: GameId;
+      gameLabel: string;
+      seatIndex: number;
+      seatLabel: string;
+      worldPos: THREE.Vector3;
+    }> = [];
+
+    for (const c of this.lounge.pokerTable.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'poker', gameLabel: 'Póker', ...c });
+    }
+    for (const c of this.lounge.blackjackTable.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'blackjack', gameLabel: 'Blackjack', ...c });
+    }
+    for (const c of this.lounge.rouletteTable.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'roulette', gameLabel: 'Ruleta', ...c });
+    }
+    for (const c of this.lounge.slotsNpcController.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'slots', gameLabel: 'Slots', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
+    }
+    for (const c of this.lounge.plinkoBoard.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'plinko', gameLabel: 'Plinko', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
+    }
+
+    let best: WorldChairTarget | null = null;
+    let bestDist = 2.65;
+    for (const cand of candidates) {
+      const dist = Math.hypot(
+        this.player.position.x - cand.worldPos.x,
+        this.player.position.z - cand.worldPos.z
+      );
+      if (dist < bestDist) {
+        const resolved = this.callbacks.resolveChairState?.(cand.game, cand.seatIndex);
+        if (!resolved) continue;
+        bestDist = dist;
+        best = {
+          game: cand.game,
+          gameLabel: cand.gameLabel,
+          seatIndex: cand.seatIndex,
+          seatLabel: cand.seatLabel,
+          npcName: resolved.npcName,
+          occupied: resolved.occupied,
+          worldPos: cand.worldPos,
+        };
+      }
+    }
+    return best;
   }
 
   public rebuildPlinkoBoard(
@@ -232,6 +377,7 @@ export class CasinoWorld {
     onFinished: (outcome: SpinOutcome) => void
   ): void {
     this.lounge.slotMachine.startSpinAnimation(outcome, onFinished);
+    this.lounge.slotsNpcController.triggerSeatedNpcSpins();
   }
 
   public interactWithActiveZone(): void {
@@ -448,7 +594,7 @@ export class CasinoWorld {
   }
 
   private raycastLever(clientX: number, clientY: number): boolean {
-    const rect = this.renderer.domElement.getBoundingClientRect();
+    const rect = this.canvasRect;
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
@@ -457,13 +603,12 @@ export class CasinoWorld {
   }
 
   private raycastRouletteSpot(clientX: number, clientY: number): RouletteHitInfo | null {
-    const rect = this.renderer.domElement.getBoundingClientRect();
+    const rect = this.canvasRect;
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
     const hits = this.raycaster.intersectObjects(this.lounge.rouletteTable.betHitMeshes, false);
     if (hits.length === 0) return null;
-    // Pick highest yOffset seam/corner if multiple overlap
     return (hits[0].object.userData.hitInfo as RouletteHitInfo) ?? null;
   }
 
@@ -474,7 +619,7 @@ export class CasinoWorld {
   };
 
   private raycastPlinkoDropX(clientX: number, clientY: number): number | null {
-    const rect = this.renderer.domElement.getBoundingClientRect();
+    const rect = this.canvasRect;
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
@@ -484,14 +629,17 @@ export class CasinoWorld {
   }
 
   private handleCanvasPointerDown = (e: PointerEvent): void => {
-    if (this.mode === 'slots' && e.button === 0) {
+    const isPrimary = e.pointerType === 'touch' || e.button === 0;
+
+    if (this.mode === 'slots' && isPrimary) {
       if (this.raycastLever(e.clientX, e.clientY)) {
         this.leverDragStartY = e.clientY;
+        this.leverPointerId = e.pointerId;
       }
       return;
     }
 
-    if (this.mode === 'roulette' && (e.button === 0 || e.button === 2)) {
+    if (this.mode === 'roulette' && (isPrimary || e.button === 2)) {
       const hit = this.raycastRouletteSpot(e.clientX, e.clientY);
       if (hit) {
         this.callbacks.onRouletteSpotClick?.(hit.spot, e.button === 2 ? 'right' : 'left');
@@ -499,31 +647,38 @@ export class CasinoWorld {
       return;
     }
 
-    if (this.mode === 'plinko' && e.button === 0) {
+    if (this.mode === 'plinko' && isPrimary) {
       const dropX = this.raycastPlinkoDropX(e.clientX, e.clientY);
       if (dropX !== null) {
+        this.lounge.plinkoBoard.setDropIndicatorX(dropX);
         this.callbacks.onPlinkoDropClick?.(dropX);
       }
     }
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
-    const w = window.innerWidth || 1;
-    const h = window.innerHeight || 1;
-    this.mouseNormX = (e.clientX / w - 0.5) * 2;
-    this.mouseNormY = (e.clientY / h - 0.5) * 2;
+    // Avoid snapping first-person camera parallax on touch taps
+    if (e.pointerType !== 'touch') {
+      const w = window.innerWidth || 1;
+      const h = window.innerHeight || 1;
+      this.mouseNormX = (e.clientX / w - 0.5) * 2;
+      this.mouseNormY = (e.clientY / h - 0.5) * 2;
+    }
 
     if (this.mode === 'slots') {
-      if (this.leverDragStartY !== null) {
+      if (this.leverDragStartY !== null && e.pointerId === this.leverPointerId) {
         if (e.clientY - this.leverDragStartY > 24) {
           this.leverDragStartY = null;
+          this.leverPointerId = null;
           this.callbacks.onSlotLeverPull?.();
         }
         return;
       }
-      const hoveringLever = this.raycastLever(e.clientX, e.clientY);
-      this.renderer.domElement.style.cursor = hoveringLever ? 'pointer' : 'default';
-    } else if (this.mode === 'roulette') {
+      if (e.pointerType !== 'touch') {
+        const hoveringLever = this.raycastLever(e.clientX, e.clientY);
+        this.renderer.domElement.style.cursor = hoveringLever ? 'pointer' : 'default';
+      }
+    } else if (this.mode === 'roulette' && e.pointerType !== 'touch') {
       const hit = this.raycastRouletteSpot(e.clientX, e.clientY);
       this.lounge.rouletteTable.setHoverInfo(hit);
       this.renderer.domElement.style.cursor = hit ? 'pointer' : 'default';
@@ -532,7 +687,7 @@ export class CasinoWorld {
         this.lastHoveredSpotId = nextId;
         this.callbacks.onRouletteSpotHover?.(hit ? hit.spot : null);
       }
-    } else if (this.mode === 'plinko') {
+    } else if (this.mode === 'plinko' && e.pointerType !== 'touch') {
       const dropX = this.raycastPlinkoDropX(e.clientX, e.clientY);
       if (dropX !== null) {
         this.lounge.plinkoBoard.setDropIndicatorX(dropX);
@@ -544,38 +699,81 @@ export class CasinoWorld {
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
-    if (this.mode === 'slots' && this.leverDragStartY !== null) {
+    if (
+      this.mode === 'slots' &&
+      this.leverDragStartY !== null &&
+      e.pointerId === this.leverPointerId
+    ) {
       const dragged = Math.abs(e.clientY - this.leverDragStartY);
       this.leverDragStartY = null;
-      // Direct click on the 3D lever triggers a pull too!
+      this.leverPointerId = null;
+      // Direct tap/click on the 3D lever triggers a pull too!
       if (dragged <= 24) {
         this.callbacks.onSlotLeverPull?.();
       }
     }
   };
 
-  private handleResize = (): void => {
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
-    this.camera.aspect = width / height;
+  /**
+   * Preserves a comfortable horizontal field of view on narrow / portrait mobile screens
+   * so 3D tables, slot levers, roulette bets, and plinko edges never clip off-screen.
+   */
+  private updateResponsiveFov(): void {
+    const aspect = this.viewportWidth / Math.max(1, this.viewportHeight);
+    const baseVFov = 60;
+    const referenceAspect = 1.25;
+
+    if (aspect < referenceAspect) {
+      const baseHalfTan = Math.tan(THREE.MathUtils.degToRad(baseVFov / 2));
+      const desiredHFovHalfTan = baseHalfTan * referenceAspect;
+      const adaptiveVFov = THREE.MathUtils.radToDeg(2 * Math.atan(desiredHFovHalfTan / aspect));
+      this.camera.fov = Math.min(96, Math.max(baseVFov, adaptiveVFov));
+    } else {
+      this.camera.fov = baseVFov;
+    }
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+  }
+
+  private handleResize = (): void => {
+    this.viewportWidth = this.container.clientWidth || window.innerWidth;
+    this.viewportHeight = this.container.clientHeight || window.innerHeight;
+    this.updateResponsiveFov();
+    this.renderer.setSize(this.viewportWidth, this.viewportHeight);
+    this.canvasRect = this.renderer.domElement.getBoundingClientRect();
   };
 
   private easeInOutCubic(t: number): number {
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   }
 
+  private shouldUpdateEntity(zone?: string): boolean {
+    if (!zone || this.mode === 'explore' || this.mode.startsWith('transition_')) {
+      return true;
+    }
+    if (this.mode === 'poker') {
+      return zone === 'poker' || zone === 'ambient';
+    }
+    return zone === this.mode;
+  }
+
   private animate = (): void => {
     this.animFrameId = requestAnimationFrame(this.animate);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    const elapsed = this.clock.elapsedTime;
+    const rawDt = this.clock.getDelta();
+    this.perf.recordFrame(rawDt);
 
+    const dt = Math.min(rawDt, 0.05);
+    const elapsed = this.clock.elapsedTime;
+    this.frameCounter++;
+
+    // Mode-aware entity updates: skip off-screen stations when focused on a minigame
     for (const entity of this.lounge.animatedEntities) {
-      entity.update(elapsed, dt);
+      if (this.shouldUpdateEntity(entity.zone)) {
+        entity.update(elapsed, dt);
+      }
     }
 
-    // Step Plinko physics smoothly at 60 FPS whenever active
+    // Step Plinko physics smoothly whenever balls are active
     this.callbacks.onPlinkoFrame?.(dt);
 
     if (this.mode === 'explore') {
@@ -611,6 +809,28 @@ export class CasinoWorld {
         this.player.setNearInteractable(nextZone !== null);
         this.callbacks.onProximityChange(nextZone);
       }
+
+      // Detect nearest NPC chair across all 5 games for quick kick/call
+      const nextChair = this.findNearestNpcChair();
+      const nextChairKey = nextChair
+        ? `${nextChair.game}:${nextChair.seatIndex}:${nextChair.occupied ? '1' : '0'}`
+        : '';
+      if (nextChairKey !== this.lastNearbyChairKey) {
+        this.lastNearbyChairKey = nextChairKey;
+        this.nearbyChair = nextChair;
+        this.callbacks.onNearbyChairChange?.(nextChair);
+      }
+
+      if (nextChair) {
+        this.chairHighlightRing.visible = true;
+        this.chairHighlightRing.position.set(nextChair.worldPos.x, 0.025, nextChair.worldPos.z);
+        const s = 1 + Math.sin(elapsed * 4.0) * 0.08;
+        this.chairHighlightRing.scale.set(s, s, 1);
+        const mat = this.chairHighlightRing.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(nextChair.occupied ? 0xfb7185 : 0x38bdf8);
+      } else {
+        this.chairHighlightRing.visible = false;
+      }
     } else if (
       this.mode === 'transition_to_poker' ||
       this.mode === 'transition_to_slots' ||
@@ -619,6 +839,7 @@ export class CasinoWorld {
       this.mode === 'transition_to_plinko' ||
       this.mode === 'transition_to_explore'
     ) {
+      this.chairHighlightRing.visible = false;
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);
       const eased = this.easeInOutCubic(this.transitionProgress);
 
@@ -664,8 +885,8 @@ export class CasinoWorld {
       if (this.callbacks.onSeatAnchorsUpdate) {
         const anchors = this.lounge.pokerTable.getProjectedSeatAnchors(
           this.camera,
-          this.container.clientWidth || window.innerWidth,
-          this.container.clientHeight || window.innerHeight
+          this.viewportWidth,
+          this.viewportHeight
         );
         this.callbacks.onSeatAnchorsUpdate(anchors);
       }
@@ -751,15 +972,30 @@ export class CasinoWorld {
       this.camera.lookAt(this.currentLook);
     }
 
+    // Only re-render the Poker spotlight shadow map when the Poker zone is actually in view
+    const shadowsNeeded =
+      this.perfSettings.shadowsEnabled &&
+      this.perfSettings.shadowUpdateInterval > 0 &&
+      (this.mode === 'explore' ||
+        this.mode === 'poker' ||
+        this.mode.startsWith('transition_'));
+    if (shadowsNeeded && this.frameCounter % this.perfSettings.shadowUpdateInterval === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
     this.renderer.render(this.scene, this.camera);
   };
 
   public dispose(): void {
     cancelAnimationFrame(this.animFrameId);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleResize);
     window.removeEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.removeEventListener('pointerdown', this.handleCanvasPointerDown);
+    this.renderer.domElement.removeEventListener('contextmenu', this.handleCanvasContextMenu);
     window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
+    disposeChibiPenguinResources();
     this.renderer.dispose();
   }
 }

@@ -21,6 +21,7 @@ export class PlayerController {
   private waddlePhase = 0;
   private lastStepHalf = 0;
   private isDragging = false;
+  private dragPointerId: number | null = null;
   private lastPointerX = 0;
   private lastPointerY = 0;
   private touchMove: TouchInputVector = { x: 0, y: 0 };
@@ -28,19 +29,25 @@ export class PlayerController {
 
   private onFootstep?: () => void;
   private onInteract?: () => void;
+  private onChairAction?: () => void;
 
   private readonly currentCamPos = new THREE.Vector3(0, 3.6, 13.8);
   private readonly currentCamLook = new THREE.Vector3(0, 1.2, 6.0);
+  private readonly desiredCamPos = new THREE.Vector3();
+  private readonly desiredCamLook = new THREE.Vector3();
+  private readonly desiredCamState: { pos: THREE.Vector3; lookAt: THREE.Vector3 };
 
   constructor(
     scene: THREE.Scene,
     domElement: HTMLElement,
-    callbacks: { onFootstep?: () => void; onInteract?: () => void } = {}
+    callbacks: { onFootstep?: () => void; onInteract?: () => void; onChairAction?: () => void } = {}
   ) {
     this.onFootstep = callbacks.onFootstep;
     this.onInteract = callbacks.onInteract;
+    this.onChairAction = callbacks.onChairAction;
+    this.desiredCamState = { pos: this.desiredCamPos, lookAt: this.desiredCamLook };
 
-    this.rig = createPenguin3D('vip_player', { scale: 0.96 });
+    this.rig = createPenguin3D('vip_player', { scale: 0.96, castShadow: true });
     this.rig.group.position.copy(this.position);
     this.rig.group.rotation.y = this.facingAngle;
     scene.add(this.rig.group);
@@ -62,6 +69,7 @@ export class PlayerController {
     this.touchMove.x = 0;
     this.touchMove.y = 0;
     this.isDragging = false;
+    this.dragPointerId = null;
   }
 
   public setVisible(visible: boolean): void {
@@ -82,19 +90,19 @@ export class PlayerController {
     const camHeight = 2.2 + Math.sin(this.cameraPitch) * 3.1;
     const horizDist = Math.cos(this.cameraPitch) * camDist;
 
-    const desiredPos = new THREE.Vector3(
+    this.desiredCamPos.set(
       this.position.x + Math.sin(this.cameraYaw) * horizDist,
       camHeight,
       this.position.z + Math.cos(this.cameraYaw) * horizDist
     );
 
-    const desiredLook = new THREE.Vector3(
+    this.desiredCamLook.set(
       this.position.x - Math.sin(this.cameraYaw) * 1.4,
       1.18,
       this.position.z - Math.cos(this.cameraYaw) * 1.4
     );
 
-    return { pos: desiredPos, lookAt: desiredLook };
+    return this.desiredCamState;
   }
 
   public syncCameraInstant(camera: THREE.PerspectiveCamera): void {
@@ -125,6 +133,8 @@ export class PlayerController {
           return;
         }
         this.keys.add(code);
+      } else if (code === 'KeyF' && !e.repeat) {
+        this.onChairAction?.();
       }
     });
 
@@ -137,26 +147,34 @@ export class PlayerController {
     });
 
     domElement.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (this.dragPointerId !== null) return;
       this.isDragging = true;
+      this.dragPointerId = e.pointerId;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (!this.isDragging) return;
+      if (!this.isDragging || e.pointerId !== this.dragPointerId) return;
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
 
-      this.cameraYaw -= dx * 0.0055;
-      this.cameraPitch = Math.max(0.14, Math.min(0.68, this.cameraPitch + dy * 0.0038));
+      const sens = e.pointerType === 'touch' ? 1.25 : 1.0;
+      this.cameraYaw -= dx * 0.0055 * sens;
+      this.cameraPitch = Math.max(0.14, Math.min(0.68, this.cameraPitch + dy * 0.0038 * sens));
     });
 
-    window.addEventListener('pointerup', () => {
+    const endDrag = (e: PointerEvent) => {
+      if (e.pointerId !== this.dragPointerId) return;
       this.isDragging = false;
-    });
+      this.dragPointerId = null;
+    };
+
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
   }
 
   public update(
@@ -211,15 +229,22 @@ export class PlayerController {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.facingAngle += diff * Math.min(1, dt * 11);
 
-      // Classic penguin waddle animation
+      // Classic Chibi Vinyl penguin waddle animation
       this.waddlePhase += dt * 11.5;
       const sway = Math.sin(this.waddlePhase);
-      this.rig.bodyPivot.rotation.z = sway * 0.14;
-      this.rig.bodyPivot.position.y = Math.abs(sway) * 0.065;
-      this.rig.leftWing.rotation.z = 0.25 + sway * 0.22;
-      this.rig.rightWing.rotation.z = -0.25 + sway * 0.22;
-      this.rig.leftFoot.position.y = 0.04 + Math.max(0, sway) * 0.06;
-      this.rig.rightFoot.position.y = 0.04 + Math.max(0, -sway) * 0.06;
+      const stepBounce = Math.abs(sway);
+      this.rig.bodyPivot.rotation.z = sway * 0.15;
+      this.rig.bodyPivot.position.y = stepBounce * 0.068;
+      this.rig.bodyPivot.scale.set(
+        1 - stepBounce * 0.025,
+        1 + stepBounce * 0.045,
+        1 - stepBounce * 0.025
+      );
+      this.rig.head.rotation.z = -sway * 0.06;
+      this.rig.leftWing.rotation.z = 0.28 + sway * 0.26;
+      this.rig.rightWing.rotation.z = -0.28 + sway * 0.26;
+      this.rig.leftFoot.position.y = this.rig.baseFootY + Math.max(0, sway) * 0.065;
+      this.rig.rightFoot.position.y = this.rig.baseFootY + Math.max(0, -sway) * 0.065;
 
       // Trigger subtle footstep audio on each half-cycle
       const stepHalf = Math.floor(this.waddlePhase / Math.PI);
@@ -228,14 +253,23 @@ export class PlayerController {
         this.onFootstep?.();
       }
     } else {
-      // Gentle idle settle
+      // Gentle chibi vinyl idle breathing & settle
+      const breath = Math.sin(elapsed * 2.4);
       this.rig.bodyPivot.rotation.z *= Math.max(0, 1 - dt * 10);
-      this.rig.bodyPivot.position.y = Math.sin(elapsed * 2.4) * 0.016;
-      this.rig.leftWing.rotation.z = 0.22;
-      this.rig.rightWing.rotation.z = -0.22;
-      this.rig.leftFoot.position.y = 0.04;
-      this.rig.rightFoot.position.y = 0.04;
+      this.rig.bodyPivot.position.y = breath * 0.015;
+      this.rig.bodyPivot.scale.set(
+        1 - breath * 0.008,
+        1 + breath * 0.016,
+        1 - breath * 0.008
+      );
+      this.rig.head.rotation.z *= Math.max(0, 1 - dt * 10);
+      this.rig.leftWing.rotation.z = 0.26;
+      this.rig.rightWing.rotation.z = -0.26;
+      this.rig.leftFoot.position.y = this.rig.baseFootY;
+      this.rig.rightFoot.position.y = this.rig.baseFootY;
     }
+
+    this.rig.updateBlink(elapsed);
 
     this.rig.group.position.copy(this.position);
     this.rig.group.rotation.y = this.facingAngle;

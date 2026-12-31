@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
+import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
 import { createPenguin3D } from './penguinMesh';
+import { PenguinModel } from './penguinModel';
+import { SLOT_SYMBOLS } from '../slots/slotsEngine';
 import { Plinko3DAudioHooks, PlinkoBoard3D } from './plinkoBoard3D';
 import { PokerTable3D, PokerTable3DAudioHooks } from './pokerTable3D';
 import { Roulette3DAudioHooks, RouletteTable3D } from './rouletteTable3D';
@@ -21,7 +24,6 @@ function createMarbleIceTexture(): THREE.CanvasTexture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle icy marble tile lines
   ctx.strokeStyle = 'rgba(125, 211, 252, 0.09)';
   ctx.lineWidth = 2;
   const step = 64;
@@ -36,7 +38,6 @@ function createMarbleIceTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Soft frost veining
   ctx.strokeStyle = 'rgba(224, 242, 254, 0.05)';
   ctx.lineWidth = 1.5;
   for (let i = 0; i < 18; i++) {
@@ -82,12 +83,9 @@ export function buildIcebergLounge(
   const animatedEntities: AnimatedEntity[] = [];
   const arenaRadius = 14.4;
 
-  // Shared materials
-  const matIceWall = new THREE.MeshStandardMaterial({
-    color: 0x0d2638,
-    roughness: 0.35,
-    metalness: 0.22,
-  });
+  // Shared materials (Lambert/Basic for matte/emissive architecture -> much faster fragment shaders!)
+  const matIceWall = new THREE.MeshLambertMaterial({ color: 0x0d2638 });
+  const matCeiling = new THREE.MeshLambertMaterial({ color: 0x06131f });
   const matFrostColumn = new THREE.MeshStandardMaterial({
     color: 0x7dd3fc,
     roughness: 0.22,
@@ -105,17 +103,13 @@ export function buildIcebergLounge(
     roughness: 0.42,
     metalness: 0.25,
   });
-  const matNeonIce = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 1.35,
-    roughness: 0.2,
-  });
-  const matAmberBulb = new THREE.MeshStandardMaterial({
-    color: 0xfde68a,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 1.8,
-    roughness: 0.15,
+  const matNeonIce = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const matAmberBulb = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+  const matWindowGlass = new THREE.MeshBasicMaterial({
+    color: 0x0b253a,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
   });
 
   // ===== 1. Floor & Carpeted VIP Center Ring =====
@@ -124,138 +118,150 @@ export function buildIcebergLounge(
     new THREE.CylinderGeometry(16.2, 16.2, 0.2, 8),
     new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.24,
-      metalness: 0.28,
+      roughness: 0.26,
+      metalness: 0.24,
     })
   );
   floor.position.y = -0.1;
   floor.receiveShadow = true;
+  freezeStaticObject(floor);
   scene.add(floor);
-
-  // Subtle brass inlay ring around the VIP Poker zone
-  const vipRing = new THREE.Mesh(new THREE.RingGeometry(4.45, 4.62, 48), matBrass);
-  vipRing.rotation.x = -Math.PI / 2;
-  vipRing.position.y = 0.012;
-  scene.add(vipRing);
 
   const outerRing = new THREE.Mesh(
     new THREE.RingGeometry(13.6, 13.78, 8),
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.55,
       side: THREE.DoubleSide,
     })
   );
   outerRing.rotation.x = -Math.PI / 2;
   outerRing.rotation.z = Math.PI / 8;
   outerRing.position.y = 0.014;
+  freezeStaticObject(outerRing);
   scene.add(outerRing);
 
-  // ===== 2. Octagonal Hall Walls, Panoramic Windows & Frost Columns =====
+  // ===== 2. Batched Octagonal Hall, Columns, Chandelier & Ceiling =====
+  const archBatcher = new StaticMeshBatcher();
   const wallRadius = 15.6;
   const wallHeight = 7.4;
   const sideLen = 2 * wallRadius * Math.tan(Math.PI / 8);
+
+  // VIP Brass Ring
+  const vipRingGeo = new THREE.RingGeometry(4.45, 4.62, 40);
+  archBatcher.add(vipRingGeo, matBrass, makeMatrix(0, 0.012, 0, -Math.PI / 2, 0, 0));
+  vipRingGeo.dispose();
+
+  // Reusable architectural primitive geometries
+  const baseWallGeo = new THREE.BoxGeometry(sideLen, 1.35, 0.45);
+  const headerWallGeo = new THREE.BoxGeometry(sideLen, 1.2, 0.45);
+  const glassGeo = new THREE.PlaneGeometry(sideLen - 0.6, wallHeight - 2.55);
+  const mullionGeo = new THREE.BoxGeometry(0.12, wallHeight - 2.5, 0.16);
+  const solidWallGeo = new THREE.BoxGeometry(sideLen, wallHeight, 0.45);
+  const neonTrimGeo = new THREE.BoxGeometry(sideLen - 1.2, 0.07, 0.08);
+  const sconceGeo = new THREE.SphereGeometry(0.18, 10, 8);
+  const shaftGeo = new THREE.CylinderGeometry(0.42, 0.48, wallHeight, 6);
+  const colBaseGeo = new THREE.CylinderGeometry(0.62, 0.68, 0.36, 6);
+  const colCapGeo = new THREE.CylinderGeometry(0.66, 0.56, 0.34, 6);
 
   for (let i = 0; i < 8; i++) {
     const angle = (i * Math.PI) / 4;
     const cx = Math.sin(angle) * wallRadius;
     const cz = -Math.cos(angle) * wallRadius;
-
-    const wallGroup = new THREE.Group();
-    wallGroup.position.set(cx, 0, cz);
-    wallGroup.rotation.y = -angle;
+    const wallM = makeMatrix(cx, 0, cz, 0, -angle, 0);
 
     const isWindowWall = i === 0 || i === 1 || i === 7 || i === 4;
     if (isWindowWall) {
-      // Lower wainscot
-      const base = new THREE.Mesh(new THREE.BoxGeometry(sideLen, 1.35, 0.45), matIceWall);
-      base.position.y = 0.675;
-      base.receiveShadow = true;
-      wallGroup.add(base);
-
-      // Upper header
-      const header = new THREE.Mesh(new THREE.BoxGeometry(sideLen, 1.2, 0.45), matIceWall);
-      header.position.y = wallHeight - 0.6;
-      wallGroup.add(header);
-
-      // Translucent frosty panoramic glass
-      const glass = new THREE.Mesh(
-        new THREE.PlaneGeometry(sideLen - 0.6, wallHeight - 2.55),
-        new THREE.MeshStandardMaterial({
-          color: 0x0b253a,
-          roughness: 0.08,
-          metalness: 0.25,
-          transparent: true,
-          opacity: 0.26,
-        })
+      archBatcher.add(baseWallGeo, matIceWall, wallM.clone().multiply(makeMatrix(0, 0.675, 0)));
+      archBatcher.add(headerWallGeo, matIceWall, wallM.clone().multiply(makeMatrix(0, wallHeight - 0.6, 0)));
+      archBatcher.add(
+        glassGeo,
+        matWindowGlass,
+        wallM.clone().multiply(makeMatrix(0, 1.35 + (wallHeight - 2.55) / 2, 0))
       );
-      glass.position.y = 1.35 + (wallHeight - 2.55) / 2;
-      wallGroup.add(glass);
-
-      // Brass mullions
       for (const offsetX of [-sideLen * 0.22, sideLen * 0.22]) {
-        const mullion = new THREE.Mesh(
-          new THREE.BoxGeometry(0.12, wallHeight - 2.5, 0.16),
-          matBrass
+        archBatcher.add(
+          mullionGeo,
+          matBrass,
+          wallM.clone().multiply(makeMatrix(offsetX, 1.35 + (wallHeight - 2.5) / 2, 0))
         );
-        mullion.position.set(offsetX, 1.35 + (wallHeight - 2.5) / 2, 0);
-        wallGroup.add(mullion);
       }
     } else {
-      const solid = new THREE.Mesh(new THREE.BoxGeometry(sideLen, wallHeight, 0.45), matIceWall);
-      solid.position.y = wallHeight / 2;
-      solid.receiveShadow = true;
-      wallGroup.add(solid);
-
-      // Glacial neon horizontal trim
-      const neonTrim = new THREE.Mesh(new THREE.BoxGeometry(sideLen - 1.2, 0.07, 0.08), matNeonIce);
-      neonTrim.position.set(0, 5.4, 0.26);
-      wallGroup.add(neonTrim);
-
-      // Warm wall sconce
-      const sconce = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), matAmberBulb);
-      sconce.position.set(0, 3.6, 0.34);
-      wallGroup.add(sconce);
+      archBatcher.add(solidWallGeo, matIceWall, wallM.clone().multiply(makeMatrix(0, wallHeight / 2, 0)));
+      archBatcher.add(neonTrimGeo, matNeonIce, wallM.clone().multiply(makeMatrix(0, 5.4, 0.26)));
+      archBatcher.add(sconceGeo, matAmberBulb, wallM.clone().multiply(makeMatrix(0, 3.6, 0.34)));
     }
-
-    scene.add(wallGroup);
 
     // Corner Carved Frost Column
     const colAngle = angle + Math.PI / 8;
     const colDist = 14.7;
     const colX = Math.sin(colAngle) * colDist;
     const colZ = -Math.cos(colAngle) * colDist;
+    archBatcher.add(shaftGeo, matFrostColumn, makeMatrix(colX, wallHeight / 2, colZ));
+    archBatcher.add(colBaseGeo, matBrass, makeMatrix(colX, 0.18, colZ));
+    archBatcher.add(colCapGeo, matBrass, makeMatrix(colX, wallHeight - 0.17, colZ));
 
-    const colGroup = new THREE.Group();
-    colGroup.position.set(colX, 0, colZ);
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, wallHeight, 6), matFrostColumn);
-    shaft.position.y = wallHeight / 2;
-    shaft.castShadow = true;
-    shaft.receiveShadow = true;
-    colGroup.add(shaft);
-
-    const colBase = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.36, 6), matBrass);
-    colBase.position.y = 0.18;
-    colGroup.add(colBase);
-
-    const colCap = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.56, 0.34, 6), matBrass);
-    colCap.position.y = wallHeight - 0.17;
-    colGroup.add(colCap);
-
-    scene.add(colGroup);
     colliders.push({ kind: 'circle', x: colX, z: colZ, radius: 0.85 });
   }
 
-  // Vaulted Ceiling Ring
-  const ceiling = new THREE.Mesh(
-    new THREE.CylinderGeometry(16.2, 16.2, 0.3, 8),
-    new THREE.MeshStandardMaterial({ color: 0x06131f, roughness: 0.7 })
-  );
-  ceiling.position.y = wallHeight + 0.15;
-  scene.add(ceiling);
+  baseWallGeo.dispose();
+  headerWallGeo.dispose();
+  glassGeo.dispose();
+  mullionGeo.dispose();
+  solidWallGeo.dispose();
+  neonTrimGeo.dispose();
+  sconceGeo.dispose();
+  shaftGeo.dispose();
+  colBaseGeo.dispose();
+  colCapGeo.dispose();
 
-  // ===== 3. Exterior Polar Night: Aurora Borealis & Snow Particles =====
+  // Vaulted Ceiling
+  const ceilingGeo = new THREE.CylinderGeometry(16.2, 16.2, 0.3, 8);
+  archBatcher.add(ceilingGeo, matCeiling, makeMatrix(0, wallHeight + 0.15, 0));
+  ceilingGeo.dispose();
+
+  // Centerpiece Chandelier (batched into same brass/bulb draw calls!)
+  const rodGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8);
+  archBatcher.add(rodGeo, matBrass, makeMatrix(0, 6.3, 0));
+  rodGeo.dispose();
+
+  const haloGeo = new THREE.TorusGeometry(1.45, 0.07, 8, 28);
+  archBatcher.add(haloGeo, matBrass, makeMatrix(0, 5.2, 0, Math.PI / 2, 0, 0));
+  haloGeo.dispose();
+
+  const bulbGeo = new THREE.SphereGeometry(0.14, 8, 8);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    archBatcher.add(bulbGeo, matAmberBulb, makeMatrix(Math.cos(a) * 1.45, 5.1, Math.sin(a) * 1.45));
+  }
+  bulbGeo.dispose();
+
+  // Static Arctic Bar structure (batched!)
+  const barM = makeMatrix(-9.2, 0, -5.8, 0, Math.PI / 5, 0);
+  const counterBodyGeo = new THREE.BoxGeometry(5.6, 1.15, 1.1);
+  archBatcher.add(counterBodyGeo, matIceWall, barM.clone().multiply(makeMatrix(0, 0.575, 0)));
+  counterBodyGeo.dispose();
+
+  const counterTopGeo = new THREE.BoxGeometry(5.85, 0.12, 1.32);
+  archBatcher.add(counterTopGeo, matFrostColumn, barM.clone().multiply(makeMatrix(0, 1.21, 0)));
+  counterTopGeo.dispose();
+
+  const barNeonGeo = new THREE.BoxGeometry(5.5, 0.06, 0.06);
+  archBatcher.add(barNeonGeo, matAmberBulb, barM.clone().multiply(makeMatrix(0, 1.12, 0.58)));
+  barNeonGeo.dispose();
+
+  const stoolPedGeo = new THREE.CylinderGeometry(0.05, 0.14, 0.72, 8);
+  const stoolTopGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.09, 12);
+  for (const sx of [-1.8, 0, 1.8]) {
+    archBatcher.add(stoolPedGeo, matBrass, barM.clone().multiply(makeMatrix(sx, 0.36, 1.15)));
+    archBatcher.add(stoolTopGeo, matDarkWood, barM.clone().multiply(makeMatrix(sx, 0.75, 1.15)));
+  }
+  stoolPedGeo.dispose();
+  stoolTopGeo.dispose();
+
+  // Build ALL static hall + chandelier + bar geometry into just ~7 draw calls!
+  archBatcher.buildInto(scene);
+
+  // ===== 3. Exterior Polar Night: Aurora Borealis & GPU-Animated Snow =====
   const auroraGroup = new THREE.Group();
   const auroraSpecs = [
     { color: 0x38bdf8, y: 8.5, r: 28, phase: 0 },
@@ -264,7 +270,16 @@ export function buildIcebergLounge(
   ];
   const auroraMeshes: Array<{ mesh: THREE.Mesh; phase: number }> = [];
   for (const spec of auroraSpecs) {
-    const geo = new THREE.CylinderGeometry(spec.r, spec.r, 3.8, 36, 1, true, -Math.PI * 0.6, Math.PI * 1.2);
+    const geo = new THREE.CylinderGeometry(
+      spec.r,
+      spec.r,
+      3.8,
+      28,
+      1,
+      true,
+      -Math.PI * 0.6,
+      Math.PI * 1.2
+    );
     const mat = new THREE.MeshBasicMaterial({
       color: spec.color,
       transparent: true,
@@ -280,113 +295,121 @@ export function buildIcebergLounge(
   }
   scene.add(auroraGroup);
 
-  // Snow particles outside + subtle frost dust
-  const snowCount = 420;
+  // GPU-driven Snow Particles (ZERO CPU loop & ZERO per-frame buffer upload!)
+  const snowCount = 360;
   const snowPositions = new Float32Array(snowCount * 3);
   const snowSpeeds = new Float32Array(snowCount);
+  const snowPhases = new Float32Array(snowCount);
   for (let i = 0; i < snowCount; i++) {
     const angle = Math.random() * Math.PI * 2;
-    // Mostly outside the panoramic windows (r = 16.8..28), with a few subtle frost motes inside
-    const r = i < 360 ? 16.8 + Math.random() * 11.5 : 2 + Math.random() * 12;
+    const r = i < 310 ? 16.8 + Math.random() * 11.5 : 2 + Math.random() * 12;
     snowPositions[i * 3] = Math.cos(angle) * r;
     snowPositions[i * 3 + 1] = Math.random() * 11;
     snowPositions[i * 3 + 2] = Math.sin(angle) * r;
     snowSpeeds[i] = 0.55 + Math.random() * 0.85;
+    snowPhases[i] = Math.random() * Math.PI * 2;
   }
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
-  const snowMat = new THREE.PointsMaterial({
-    size: 0.24,
-    map: createSnowParticleTexture(),
+  snowGeo.setAttribute('aSpeed', new THREE.BufferAttribute(snowSpeeds, 1));
+  snowGeo.setAttribute('aPhase', new THREE.BufferAttribute(snowPhases, 1));
+
+  const snowUniforms = {
+    uTime: { value: 0 },
+    uMap: { value: createSnowParticleTexture() },
+  };
+  const snowMat = new THREE.ShaderMaterial({
+    uniforms: snowUniforms,
     transparent: true,
-    opacity: 0.72,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute float aSpeed;
+      attribute float aPhase;
+      uniform float uTime;
+      void main() {
+        vec3 pos = position;
+        pos.y = mod(pos.y - uTime * aSpeed, 11.0) + 0.1;
+        pos.x += sin(uTime * 0.6 + aPhase) * 0.35;
+        vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+        gl_PointSize = clamp(240.0 / -mvPosition.z, 2.0, 22.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      void main() {
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        if (tex.a < 0.02) discard;
+        gl_FragColor = vec4(tex.rgb, tex.a * 0.72);
+      }
+    `,
   });
   const snowPoints = new THREE.Points(snowGeo, snowMat);
+  snowPoints.frustumCulled = false;
   scene.add(snowPoints);
 
   animatedEntities.push({
-    update: (elapsed, dt) => {
+    zone: 'ambient',
+    update: (elapsed) => {
+      snowUniforms.uTime.value = elapsed;
       for (const a of auroraMeshes) {
         a.mesh.rotation.y = Math.sin(elapsed * 0.14 + a.phase) * 0.22;
         const m = a.mesh.material as THREE.MeshBasicMaterial;
         m.opacity = 0.11 + Math.sin(elapsed * 0.55 + a.phase) * 0.05;
       }
-
-      const posAttr = snowGeo.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < snowCount; i++) {
-        let y = posAttr.getY(i) - snowSpeeds[i] * dt;
-        const x = posAttr.getX(i) + Math.sin(elapsed * 0.6 + i) * 0.004;
-        if (y < 0.1) y = 11;
-        posAttr.setXY(i, x, y);
-      }
-      posAttr.needsUpdate = true;
     },
   });
 
-  // ===== 4. Lighting & Centerpiece Chandelier =====
-  const hemiLight = new THREE.HemisphereLight(0x88d4f5, 0x091a28, 0.72);
+  // ===== 4. Consolidated High-Efficiency Lighting Rig =====
+  // 1 Hemisphere + 1 Shadow SpotLight + 3 Broad Zone PointLights (down from 8 lights!)
+  const hemiLight = new THREE.HemisphereLight(0x9be0fb, 0x0b1f30, 0.88);
   scene.add(hemiLight);
 
-  // Main warm overhead pendant chandelier above the poker table
-  const chandelier = new THREE.Group();
-  chandelier.position.set(0, 5.2, 0);
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8), matBrass);
-  rod.position.y = 1.1;
-  chandelier.add(rod);
-
-  const haloRing = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.07, 10, 32), matBrass);
-  haloRing.rotation.x = Math.PI / 2;
-  chandelier.add(haloRing);
-
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), matAmberBulb);
-    bulb.position.set(Math.cos(a) * 1.45, -0.1, Math.sin(a) * 1.45);
-    chandelier.add(bulb);
-  }
-  scene.add(chandelier);
-
-  // Focal warm spotlight on the poker table (casts soft shadows)
-  const tableSpot = new THREE.SpotLight(0xffcf7d, 48, 22, Math.PI / 3.1, 0.48, 1.4);
+  const tableSpot = new THREE.SpotLight(0xffd89b, 32, 24, Math.PI / 2.8, 0.65, 1.35);
   tableSpot.position.set(0, 6.4, 0.4);
   tableSpot.target.position.set(0, 0.85, 0);
   tableSpot.castShadow = true;
   tableSpot.shadow.mapSize.set(1024, 1024);
+  tableSpot.shadow.camera.near = 2.0;
+  tableSpot.shadow.camera.far = 14.0;
   tableSpot.shadow.bias = -0.0005;
   scene.add(tableSpot, tableSpot.target);
 
-  // Warm bar light + cool glacial accent light on slots
-  const barLight = new THREE.PointLight(0xf59e0b, 18, 14, 1.6);
-  barLight.position.set(-8.8, 3.6, -5.8);
-  scene.add(barLight);
+  // West warm light (covers Arctic Bar + Blackjack)
+  const westLight = new THREE.PointLight(0xffcf78, 26, 20, 1.45);
+  westLight.position.set(-8.2, 4.0, -0.3);
+  scene.add(westLight);
 
-  const slotLight = new THREE.PointLight(0x38bdf8, 15, 14, 1.6);
-  slotLight.position.set(9.2, 3.4, -3.5);
-  scene.add(slotLight);
+  // East crisp glacial-warm light (covers Glacial Slots + Roulette)
+  const eastLight = new THREE.PointLight(0xa5e4ff, 26, 20, 1.45);
+  eastLight.position.set(8.6, 3.8, 1.2);
+  scene.add(eastLight);
+
+  // North warm light (covers Plinko Wall)
+  const northLight = new THREE.PointLight(0xffd78c, 22, 16, 1.45);
+  northLight.position.set(0, 3.7, -9.4);
+  scene.add(northLight);
 
   // ===== 5. Centerpiece: Interactive 3D Texas Hold'em Poker Table =====
   const tableCenter = new THREE.Vector3(0, 0, 0);
   const pokerTable = new PokerTable3D(pokerAudioHooks);
   scene.add(pokerTable.group);
 
-  // Table bounding box collider + seated bot chair colliders
   colliders.push({ kind: 'box', minX: -3.25, maxX: 3.25, minZ: -2.25, maxZ: 2.25 });
   colliders.push(...pokerTable.getBotColliders());
 
   animatedEntities.push({
+    zone: 'poker',
     update: (elapsed, dt) => {
       pokerTable.update(elapsed, dt);
     },
   });
 
-  // VIP Player Chair at South side (z = +2.75)
   const pokerSeatPos = new THREE.Vector3(0, 0, 2.75);
 
-  // Glowing golden interaction ring on floor in front of VIP chair
   const beaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.68, 0.86, 32),
+    new THREE.RingGeometry(0.68, 0.86, 28),
     new THREE.MeshBasicMaterial({
       color: 0xf5b841,
       transparent: true,
@@ -398,75 +421,29 @@ export function buildIcebergLounge(
   beaconRing.position.set(0, 0.02, 3.85);
   scene.add(beaconRing);
 
-  animatedEntities.push({
-    update: (elapsed) => {
-      const s = 1 + Math.sin(elapsed * 3.2) * 0.07;
-      beaconRing.scale.set(s, s, 1);
-      (beaconRing.material as THREE.MeshBasicMaterial).opacity =
-        0.42 + Math.sin(elapsed * 3.2) * 0.22;
-    },
-  });
-
-  // ===== 6. Arctic Bar & Bartender Penguin (West-Northwest) =====
+  // ===== 6. Arctic Bar Bottles (Instanced) & Bartender Penguin =====
   const barGroup = new THREE.Group();
   barGroup.position.set(-9.2, 0, -5.8);
   barGroup.rotation.y = Math.PI / 5;
 
-  const counterBody = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.15, 1.1), matIceWall);
-  counterBody.position.y = 0.575;
-  counterBody.castShadow = true;
-  counterBody.receiveShadow = true;
-  barGroup.add(counterBody);
-
-  const counterTop = new THREE.Mesh(
-    new THREE.BoxGeometry(5.85, 0.12, 1.32),
-    matFrostColumn
-  );
-  counterTop.position.y = 1.21;
-  barGroup.add(counterTop);
-
-  const barNeon = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.06, 0.06), matAmberBulb);
-  barNeon.position.set(0, 1.12, 0.58);
-  barGroup.add(barNeon);
-
-  // Backlit shelves with glowing arctic bottles
   const bottleColors = [0x38bdf8, 0xf59e0b, 0x34d399, 0xfb7185, 0xa78bfa];
+  const bottleInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.06, 0.08, 0.36, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    7
+  );
   for (let i = 0; i < 7; i++) {
-    const bottle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.08, 0.36, 10),
-      new THREE.MeshStandardMaterial({
-        color: bottleColors[i % bottleColors.length],
-        emissive: bottleColors[i % bottleColors.length],
-        emissiveIntensity: 0.45,
-        roughness: 0.15,
-      })
-    );
-    bottle.position.set(-2.0 + i * 0.66, 1.45, -0.2);
-    barGroup.add(bottle);
+    bottleInst.setMatrixAt(i, makeMatrix(-2.0 + i * 0.66, 1.45, -0.2));
+    bottleInst.setColorAt(i, new THREE.Color(bottleColors[i % bottleColors.length]));
   }
+  bottleInst.instanceMatrix.needsUpdate = true;
+  if (bottleInst.instanceColor) bottleInst.instanceColor.needsUpdate = true;
+  freezeStaticObject(bottleInst);
+  barGroup.add(bottleInst);
 
-  // Bartender Penguin behind the bar
   const bartender = createPenguin3D('bartender', { scale: 1.02 });
   bartender.group.position.set(0, 0, -1.05);
   barGroup.add(bartender.group);
-
-  animatedEntities.push({
-    update: (elapsed) => {
-      bartender.rightWing.rotation.x = -0.85 + Math.sin(elapsed * 7.5) * 0.25;
-      bartender.rightWing.rotation.z = -0.25 + Math.cos(elapsed * 7.5) * 0.12;
-      bartender.head.rotation.y = Math.sin(elapsed * 1.1) * 0.3;
-      bartender.bodyPivot.position.y = Math.sin(elapsed * 3.5) * 0.02;
-    },
-  });
-
-  // Bar stools
-  for (const sx of [-1.8, 0, 1.8]) {
-    const stoolPed = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.14, 0.72, 10), matBrass);
-    stoolPed.position.set(sx, 0.36, 1.15);
-    const stoolTop = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.09, 14), matDarkWood);
-    stoolTop.position.set(sx, 0.75, 1.15);
-    barGroup.add(stoolPed, stoolTop);
-  }
 
   scene.add(barGroup);
   colliders.push({ kind: 'circle', x: -9.2, z: -5.8, radius: 3.15 });
@@ -477,7 +454,6 @@ export function buildIcebergLounge(
   slotsBank.position.copy(slotsCenter);
   slotsBank.rotation.y = -Math.PI / 2;
 
-  // Flanking decorative Glacial Slots cabinets + Hero interactive center machine
   const leftSlot = new SlotMachine3D({}, false);
   leftSlot.group.position.set(-1.55, 0, 0);
   const heroSlot = new SlotMachine3D(slotAudioHooks, true);
@@ -486,12 +462,102 @@ export function buildIcebergLounge(
   rightSlot.group.position.set(1.55, 0, 0);
 
   slotsBank.add(leftSlot.group, heroSlot.group, rightSlot.group);
+
+  // 3 Luxury Casino Stools in front of the 3 Slot Machines + 2 Seated NPC Penguins
+  const matSlotVelvet = new THREE.MeshStandardMaterial({
+    color: 0x0f2e42,
+    roughness: 0.78,
+    metalness: 0.06,
+  });
+  for (const sx of [-1.55, 0, 1.55]) {
+    const stool = new THREE.Group();
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.14, 0.56, 12), matBrass);
+    ped.position.y = 0.28;
+    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.13, 16), matSlotVelvet);
+    cushion.position.y = 0.58;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.48, 0.1), matSlotVelvet);
+    back.position.set(0, 0.85, 0.28);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.045, 0.12), matBrass);
+    trim.position.set(0, 1.11, 0.28);
+    stool.add(ped, cushion, back, trim);
+    stool.position.set(sx, 0, 1.12);
+    slotsBank.add(stool);
+  }
+
+  const slotNpcMeta = [
+    { seatIndex: 0, seatLabel: 'Tragaperras Izq.', npcName: 'Sir Reginald', occupied: true },
+    { seatIndex: 1, seatLabel: 'Tragaperras Der.', npcName: 'Capitán Krill', occupied: true },
+  ];
+  const slotNpcLocalPositions = [
+    new THREE.Vector3(-1.55, 0, 1.12),
+    new THREE.Vector3(1.55, 0, 1.12),
+  ];
+  const leftSlotNpc = new PenguinModel('tophat', 0.9, 0.92, false);
+  leftSlotNpc.group.position.set(-1.55, 0.5, 1.12);
+  leftSlotNpc.group.rotation.y = Math.PI;
+  const rightSlotNpc = new PenguinModel('bowtie', 2.4, 0.92, false);
+  rightSlotNpc.group.position.set(1.55, 0.5, 1.12);
+  rightSlotNpc.group.rotation.y = Math.PI;
+  const slotNpcModels = [leftSlotNpc, rightSlotNpc];
+  const slotNpcMachines = [leftSlot, rightSlot];
+  slotsBank.add(leftSlotNpc.group, rightSlotNpc.group);
+
+  const slotsNpcController = {
+    getNpcSeats: () => slotNpcMeta.map((m) => ({ ...m })),
+    setNpcOccupied: (seatIndex: number, occupied: boolean) => {
+      const meta = slotNpcMeta[seatIndex];
+      const model = slotNpcModels[seatIndex];
+      if (!meta || !model || meta.occupied === occupied) return false;
+      meta.occupied = occupied;
+      model.setOccupied(occupied);
+      return true;
+    },
+    getNpcChairWorldPositions: () => {
+      slotsBank.updateMatrixWorld(true);
+      return slotNpcMeta.map((meta, idx) => ({
+        seatIndex: meta.seatIndex,
+        seatLabel: meta.seatLabel,
+        npcName: meta.npcName,
+        occupied: meta.occupied,
+        worldPos: slotNpcLocalPositions[idx].clone().applyMatrix4(slotsBank.matrixWorld),
+      }));
+    },
+    triggerSeatedNpcSpins: () => {
+      slotNpcMeta.forEach((meta, idx) => {
+        if (!meta.occupied) return;
+        const model = slotNpcModels[idx];
+        const machine = slotNpcMachines[idx];
+        model.triggerGesture('bet');
+        const i0 = Math.floor(Math.random() * SLOT_SYMBOLS.length);
+        const i1 = Math.floor(Math.random() * SLOT_SYMBOLS.length);
+        const i2 = Math.floor(Math.random() * SLOT_SYMBOLS.length);
+        const win = i0 === i1 || i1 === i2 || i0 === i2;
+        machine.startSpinAnimation(
+          {
+            indices: [i0, i1, i2],
+            symbols: [SLOT_SYMBOLS[i0], SLOT_SYMBOLS[i1], SLOT_SYMBOLS[i2]],
+            bet: 20,
+            multiplier: win ? 2 : 0,
+            payout: win ? 40 : 0,
+            tier: win ? 'small' : 'none',
+            isNearMiss: false,
+            label: '',
+          },
+          () => {
+            if (meta.occupied) {
+              model.triggerGesture(win ? 'win' : 'lose');
+            }
+          }
+        );
+      });
+    },
+  };
+
   scene.add(slotsBank);
   colliders.push({ kind: 'box', minX: 9.45, maxX: 11.1, minZ: -4.55, maxZ: 0.15 });
 
-  // Glowing cyan/gold floor beacon ring inviting player to Glacial Slots
   const slotsBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 32),
+    new THREE.RingGeometry(0.65, 0.82, 28),
     new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
@@ -504,18 +570,17 @@ export function buildIcebergLounge(
   scene.add(slotsBeaconRing);
 
   animatedEntities.push({
+    zone: 'slots',
     update: (elapsed, dt) => {
       leftSlot.update(elapsed + 1.1, dt);
       heroSlot.update(elapsed, dt);
       rightSlot.update(elapsed + 2.3, dt);
-      const s = 1 + Math.sin(elapsed * 3.0 + 1.2) * 0.07;
-      slotsBeaconRing.scale.set(s, s, 1);
-      (slotsBeaconRing.material as THREE.MeshBasicMaterial).opacity =
-        0.42 + Math.sin(elapsed * 3.0 + 1.2) * 0.22;
+      leftSlotNpc.update(elapsed, dt);
+      rightSlotNpc.update(elapsed, dt);
     },
   });
 
-  // ===== 8. VIP Blackjack 3D Table (South-West) & Lounge Sofa (South-East) =====
+  // ===== 8. VIP Blackjack 3D Table (South-West) =====
   const blackjackCenter = new THREE.Vector3(-7.6, 0, 5.2);
   const blackjackTable = new BlackjackTable3D(blackjackAudioHooks);
   blackjackTable.group.position.copy(blackjackCenter);
@@ -523,10 +588,9 @@ export function buildIcebergLounge(
   scene.add(blackjackTable.group);
   colliders.push({ kind: 'circle', x: blackjackCenter.x, z: blackjackCenter.z, radius: 2.55 });
 
-  // Glowing emerald/gold floor beacon ring in front of the Blackjack VIP seat
   const bjStandWorld = blackjackTable.getStandPosWorld().pos;
   const blackjackBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 32),
+    new THREE.RingGeometry(0.65, 0.82, 28),
     new THREE.MeshBasicMaterial({
       color: 0x10b981,
       transparent: true,
@@ -539,12 +603,9 @@ export function buildIcebergLounge(
   scene.add(blackjackBeaconRing);
 
   animatedEntities.push({
+    zone: 'blackjack',
     update: (elapsed, dt) => {
       blackjackTable.update(elapsed, dt);
-      const s = 1 + Math.sin(elapsed * 3.1 + 2.4) * 0.07;
-      blackjackBeaconRing.scale.set(s, s, 1);
-      (blackjackBeaconRing.material as THREE.MeshBasicMaterial).opacity =
-        0.42 + Math.sin(elapsed * 3.1 + 2.4) * 0.22;
     },
   });
 
@@ -558,7 +619,7 @@ export function buildIcebergLounge(
 
   const rlStandWorld = rouletteTable.getStandPosWorld().pos;
   const rouletteBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 32),
+    new THREE.RingGeometry(0.65, 0.82, 28),
     new THREE.MeshBasicMaterial({
       color: 0xe11d48,
       transparent: true,
@@ -571,12 +632,9 @@ export function buildIcebergLounge(
   scene.add(rouletteBeaconRing);
 
   animatedEntities.push({
+    zone: 'roulette',
     update: (elapsed, dt) => {
       rouletteTable.update(elapsed, dt);
-      const s = 1 + Math.sin(elapsed * 3.0 + 3.6) * 0.07;
-      rouletteBeaconRing.scale.set(s, s, 1);
-      (rouletteBeaconRing.material as THREE.MeshBasicMaterial).opacity =
-        0.42 + Math.sin(elapsed * 3.0 + 3.6) * 0.22;
     },
   });
 
@@ -589,7 +647,7 @@ export function buildIcebergLounge(
 
   const plStandWorld = plinkoBoard.getStandPosWorld().pos;
   const plinkoBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 32),
+    new THREE.RingGeometry(0.65, 0.82, 28),
     new THREE.MeshBasicMaterial({
       color: 0xa78bfa,
       transparent: true,
@@ -602,40 +660,71 @@ export function buildIcebergLounge(
   scene.add(plinkoBeaconRing);
 
   animatedEntities.push({
+    zone: 'plinko',
     update: (elapsed, dt) => {
       plinkoBoard.update(elapsed, dt);
-      const s = 1 + Math.sin(elapsed * 3.1 + 4.8) * 0.07;
-      plinkoBeaconRing.scale.set(s, s, 1);
-      (plinkoBeaconRing.material as THREE.MeshBasicMaterial).opacity =
-        0.42 + Math.sin(elapsed * 3.1 + 4.8) * 0.22;
     },
   });
 
-  // ===== 9. Roaming Ambient Penguin Guests =====
+  // ===== 9. Roaming Ambient Penguin Guests & Beacon Pulse =====
   const guest1 = createPenguin3D('tophat', { scale: 0.92 });
   scene.add(guest1.group);
   const guest2 = createPenguin3D('scarf', { scale: 0.9 });
+  guest2.group.position.set(-5.8, 0, -4.6);
+  guest2.group.lookAt(-8.5, 0, -5.8);
   scene.add(guest2.group);
 
+  const beacons = [
+    { ring: beaconRing, phase: 0 },
+    { ring: slotsBeaconRing, phase: 1.2 },
+    { ring: blackjackBeaconRing, phase: 2.4 },
+    { ring: rouletteBeaconRing, phase: 3.6 },
+    { ring: plinkoBeaconRing, phase: 4.8 },
+  ];
+
   animatedEntities.push({
+    zone: 'ambient',
     update: (elapsed) => {
-      // Guest 1 strolling in an oval near the north-east hall
+      // Bartender shaker & micro-blink animation
+      bartender.rightWing.rotation.x = -0.85 + Math.sin(elapsed * 7.5) * 0.25;
+      bartender.rightWing.rotation.z = -0.25 + Math.cos(elapsed * 7.5) * 0.12;
+      bartender.head.rotation.y = Math.sin(elapsed * 1.1) * 0.3;
+      bartender.bodyPivot.position.y = Math.sin(elapsed * 3.5) * 0.02;
+      bartender.lowerBeak.rotation.x = Math.max(0, Math.sin(elapsed * 3.1)) * 0.12;
+      bartender.updateBlink(elapsed);
+
+      // Guest 1 strolling in an oval near the north-east hall (full chibi waddle)
       const t1 = elapsed * 0.28;
       const x1 = 4.2 + Math.cos(t1) * 2.2;
       const z1 = -7.6 + Math.sin(t1) * 1.4;
       const nx1 = 4.2 + Math.cos(t1 + 0.05) * 2.2;
       const nz1 = -7.6 + Math.sin(t1 + 0.05) * 1.4;
+      const waddle1 = Math.sin(elapsed * 7.2);
       guest1.group.position.set(x1, 0, z1);
       guest1.group.lookAt(nx1, 0, nz1);
-      guest1.bodyPivot.rotation.z = Math.sin(elapsed * 7.2) * 0.1;
-      guest1.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 7.2)) * 0.04;
+      guest1.bodyPivot.rotation.z = waddle1 * 0.12;
+      guest1.bodyPivot.position.y = Math.abs(waddle1) * 0.045;
+      guest1.leftWing.rotation.z = 0.26 + waddle1 * 0.2;
+      guest1.rightWing.rotation.z = -0.26 + waddle1 * 0.2;
+      guest1.leftFoot.position.y = guest1.baseFootY + Math.max(0, waddle1) * 0.05;
+      guest1.rightFoot.position.y = guest1.baseFootY + Math.max(0, -waddle1) * 0.05;
+      guest1.updateBlink(elapsed);
 
       // Guest 2 chatting/nodding near the bar
-      guest2.group.position.set(-5.8, 0, -4.6);
-      guest2.group.lookAt(-8.5, 0, -5.8);
       guest2.head.rotation.x = Math.sin(elapsed * 2.4) * 0.08;
       guest2.head.rotation.y = Math.sin(elapsed * 1.1) * 0.22;
       guest2.bodyPivot.position.y = Math.sin(elapsed * 2.2) * 0.015;
+      guest2.lowerBeak.rotation.x = Math.max(0, Math.sin(elapsed * 4.2)) * 0.14;
+      guest2.updateBlink(elapsed);
+
+      // Pulse visible floor beacons
+      for (const b of beacons) {
+        if (!b.ring.visible) continue;
+        const s = 1 + Math.sin(elapsed * 3.1 + b.phase) * 0.07;
+        b.ring.scale.set(s, s, 1);
+        (b.ring.material as THREE.MeshBasicMaterial).opacity =
+          0.42 + Math.sin(elapsed * 3.1 + b.phase) * 0.22;
+      }
     },
   });
   colliders.push({ kind: 'circle', x: -5.8, z: -4.6, radius: 0.65 });
@@ -644,22 +733,22 @@ export function buildIcebergLounge(
     colliders,
     arenaRadius,
     animatedEntities,
+    tableSpot,
     pokerTable,
     pokerTableCenter: tableCenter,
     pokerInteractRadius: 5.3,
     pokerSeatPos,
-    // True first-person eye position of our seated penguin framing all 4 rivals & our cards
-    pokerCameraPos: new THREE.Vector3(0, 2.22, 3.42),
-    pokerCameraLookAt: new THREE.Vector3(0, 1.16, -0.62),
+    pokerCameraPos: new THREE.Vector3(0, 2.52, 3.22),
+    pokerCameraLookAt: new THREE.Vector3(0, 1.06, -0.22),
     beaconRing,
     slotMachine: heroSlot,
     slotsCenter,
     slotsInteractRadius: 4.3,
     slotsStandPos: new THREE.Vector3(7.9, 0, -2.2),
-    // Full-screen focus camera right in front of the hero Glacial Slots machine
     slotsCameraPos: new THREE.Vector3(7.55, 1.56, -2.2),
     slotsCameraLookAt: new THREE.Vector3(10.1, 1.48, -2.2),
     slotsBeaconRing,
+    slotsNpcController,
     blackjackTable,
     blackjackCenter,
     blackjackInteractRadius: 4.9,

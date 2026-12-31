@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BlackjackEvent, BlackjackState } from '../blackjack/blackjackEngine';
 import { CardMesh } from './cardMesh';
 import { ChipFlightManager, ChipStack3D } from './chipStack3D';
+import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
 import { PenguinModel } from './penguinModel';
 
 const FELT_Y = 1.045;
@@ -89,12 +90,18 @@ export class BlackjackTable3D {
 
   private readonly croupier: PenguinModel;
   private readonly sideRivals: PenguinModel[] = [];
+  private readonly sideStacks: ChipStack3D[] = [];
+  private readonly sideChairLocalPositions: THREE.Vector3[] = [
+    new THREE.Vector3(-1.92, 0, 0.92),
+    new THREE.Vector3(1.92, 0, 0.92),
+  ];
   private readonly playerChipStack: ChipStack3D;
   private readonly activeBetStack: ChipStack3D;
   private readonly chipFlights = new ChipFlightManager();
 
   private readonly playerCardMeshes: CardMesh[] = [];
   private readonly dealerCardMeshes: CardMesh[] = [];
+  private readonly npcCardMeshes = new Map<number, CardMesh[]>();
   private lastHandNumber = 0;
   private lastPlayerCount = 0;
   private lastDealerCount = 0;
@@ -104,6 +111,7 @@ export class BlackjackTable3D {
   private readonly dealerTrayPos = new THREE.Vector3(0, FELT_Y + 0.02, -0.95);
   private readonly playerStackPos = new THREE.Vector3(0.76, FELT_Y, 1.38);
   private readonly playerBetPos = new THREE.Vector3(0, FELT_Y, 1.15);
+  private cachedFirstPersonCam: { pos: THREE.Vector3; lookAt: THREE.Vector3 } | null = null;
 
   constructor(audio: Blackjack3DAudioHooks = {}) {
     this.audio = audio;
@@ -111,7 +119,7 @@ export class BlackjackTable3D {
     this.buildTableGeometry();
 
     // Croupier Penguin behind the flat north edge facing +Z (the player)
-    this.croupier = new PenguinModel('bowtie', 0.4, 1.0);
+    this.croupier = new PenguinModel('dealer', 0.4, 1.02);
     this.croupier.group.position.set(0, 0.28, -1.52);
     this.croupier.group.rotation.y = 0; // faces +Z
     this.group.add(this.croupier.group);
@@ -134,6 +142,7 @@ export class BlackjackTable3D {
         6
       );
       sideStack.setAmount(650);
+      this.sideStacks.push(sideStack);
       this.group.add(sideStack.group);
     }
 
@@ -166,29 +175,55 @@ export class BlackjackTable3D {
       metalness: 0.06,
     });
 
-    // Pedestal base
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.2, 0.82, 18), matDarkWood);
-    base.position.set(0, 0.41, 0.25);
-    base.castShadow = true;
-    base.receiveShadow = true;
-    this.group.add(base);
+    const batcher = new StaticMeshBatcher();
 
-    // Classic D-shaped / rounded Blackjack table rim
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(2.18, 2.14, 0.2, 36), matDarkWood);
-    rim.scale.set(1.15, 1, 0.88);
-    rim.position.set(0, 0.92, 0.12);
-    rim.castShadow = true;
-    rim.receiveShadow = true;
-    this.group.add(rim);
+    // Pedestal base, rim & tray
+    const baseGeo = new THREE.CylinderGeometry(0.95, 1.2, 0.82, 16);
+    batcher.add(baseGeo, matDarkWood, makeMatrix(0, 0.41, 0.25));
+    baseGeo.dispose();
 
-    const brassTrim = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.036, 10, 42), matBrass);
-    brassTrim.rotation.x = Math.PI / 2;
-    brassTrim.scale.set(1.15, 0.88, 1);
-    brassTrim.position.set(0, 1.03, 0.12);
-    this.group.add(brassTrim);
+    const rimGeo = new THREE.CylinderGeometry(2.18, 2.14, 0.2, 32);
+    batcher.add(rimGeo, matDarkWood, makeMatrix(0, 0.92, 0.12, 0, 0, 0, 1.15, 1, 0.88));
+    rimGeo.dispose();
+
+    const brassTrimGeo = new THREE.TorusGeometry(2.1, 0.036, 8, 36);
+    batcher.add(brassTrimGeo, matBrass, makeMatrix(0, 1.03, 0.12, Math.PI / 2, 0, 0, 1.15, 0.88, 1));
+    brassTrimGeo.dispose();
+
+    const trayGeo = new THREE.BoxGeometry(0.86, 0.06, 0.28);
+    batcher.add(trayGeo, matDarkWood, makeMatrix(0, FELT_Y + 0.025, -0.98));
+    trayGeo.dispose();
+
+    // 3 Velvet Chairs batched
+    const pedGeo = new THREE.CylinderGeometry(0.07, 0.14, 0.48, 10);
+    const cushionGeo = new THREE.CylinderGeometry(0.4, 0.38, 0.14, 14);
+    const backGeo = new THREE.BoxGeometry(0.64, 0.62, 0.12);
+    const trimGeo = new THREE.BoxGeometry(0.68, 0.05, 0.14);
+    const chairDummy = new THREE.Object3D();
+    const chairPositions = [
+      new THREE.Vector3(-1.92, 0, 0.92),
+      new THREE.Vector3(0, 0, 2.38),
+      new THREE.Vector3(1.92, 0, 0.92),
+    ];
+    for (const pos of chairPositions) {
+      chairDummy.position.copy(pos);
+      chairDummy.lookAt(0, 0, -0.6);
+      chairDummy.updateMatrix();
+      const cm = chairDummy.matrix;
+      batcher.add(pedGeo, matBrass, cm.clone().multiply(makeMatrix(0, 0.24, 0)));
+      batcher.add(cushionGeo, matVelvet, cm.clone().multiply(makeMatrix(0, 0.52, 0)));
+      batcher.add(backGeo, matVelvet, cm.clone().multiply(makeMatrix(0, 0.86, -0.32)));
+      batcher.add(trimGeo, matBrass, cm.clone().multiply(makeMatrix(0, 1.19, -0.32)));
+    }
+    pedGeo.dispose();
+    cushionGeo.dispose();
+    backGeo.dispose();
+    trimGeo.dispose();
+
+    batcher.buildInto(this.group);
 
     // Custom marked Blackjack felt surface
-    const feltGeo = new THREE.CylinderGeometry(1.96, 1.96, 0.06, 36);
+    const feltGeo = new THREE.CylinderGeometry(1.96, 1.96, 0.06, 32);
     const feltMat = new THREE.MeshStandardMaterial({
       map: getBlackjackFeltTexture(),
       roughness: 0.82,
@@ -199,10 +234,10 @@ export class BlackjackTable3D {
     feltTop.scale.set(1.15, 1, 0.88);
     feltTop.rotation.y = Math.PI / 2;
     feltTop.position.set(0, 1.01, 0.12);
-    feltTop.receiveShadow = true;
+    freezeStaticObject(feltTop);
     this.group.add(feltTop);
 
-    // 6-Deck Card Shoe (acrylic glacier box)
+    // 6-Deck Card Shoe
     const shoe = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 0.16, 0.52),
       new THREE.MeshStandardMaterial({
@@ -213,62 +248,36 @@ export class BlackjackTable3D {
     );
     shoe.position.set(this.shoePos.x, FELT_Y + 0.08, this.shoePos.z);
     shoe.rotation.y = -0.35;
-    shoe.castShadow = true;
+    freezeStaticObject(shoe);
     this.group.add(shoe);
 
-    // Croupier Bankroll Chip Tray
-    const tray = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.06, 0.28), matDarkWood);
-    tray.position.set(0, FELT_Y + 0.025, -0.98);
-    this.group.add(tray);
-
+    // Croupier Bankroll Chip Stacks (instanced/merged into 1 static group)
+    const bankGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.16, 10);
     const bankColors = [0xf5b841, 0x10b981, 0x38bdf8, 0xe2e8f0];
+    const bankInst = new THREE.InstancedMesh(
+      bankGeo,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.45 }),
+      bankColors.length
+    );
     bankColors.forEach((col, i) => {
-      const bankStack = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.075, 0.075, 0.16, 12),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.3, metalness: 0.45 })
-      );
-      bankStack.rotation.x = Math.PI / 2;
-      bankStack.position.set(-0.27 + i * 0.18, FELT_Y + 0.07, -0.98);
-      this.group.add(bankStack);
+      bankInst.setMatrixAt(i, makeMatrix(-0.27 + i * 0.18, FELT_Y + 0.07, -0.98, Math.PI / 2, 0, 0));
+      bankInst.setColorAt(i, new THREE.Color(col));
     });
-
-    // Warm overhead pendant light over the Blackjack table
-    const bjLight = new THREE.PointLight(0xffd280, 18, 12, 1.6);
-    bjLight.position.set(0, 3.6, 0.2);
-    this.group.add(bjLight);
-
-    // 3 Velvet Chairs (Left rival, Center VIP player, Right rival)
-    const chairPositions = [
-      new THREE.Vector3(-1.92, 0, 0.92),
-      new THREE.Vector3(0, 0, 2.38),
-      new THREE.Vector3(1.92, 0, 0.92),
-    ];
-    for (const pos of chairPositions) {
-      const chair = new THREE.Group();
-      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.14, 0.48, 12), matBrass);
-      ped.position.y = 0.24;
-      const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.38, 0.14, 16), matVelvet);
-      cushion.position.y = 0.52;
-      cushion.castShadow = true;
-      const back = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.62, 0.12), matVelvet);
-      back.position.set(0, 0.86, -0.32);
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.14), matBrass);
-      trim.position.set(0, 1.19, -0.32);
-      chair.add(ped, cushion, back, trim);
-      chair.position.copy(pos);
-      chair.lookAt(0, 0, -0.6);
-      this.group.add(chair);
-    }
+    bankInst.instanceMatrix.needsUpdate = true;
+    if (bankInst.instanceColor) bankInst.instanceColor.needsUpdate = true;
+    freezeStaticObject(bankInst);
+    this.group.add(bankInst);
   }
 
   public getFirstPersonCameraWorld(): { pos: THREE.Vector3; lookAt: THREE.Vector3 } {
-    this.group.updateMatrixWorld(true);
-    const localPos = new THREE.Vector3(0, 2.08, 2.75);
-    const localLook = new THREE.Vector3(0, 1.14, -0.45);
-    return {
-      pos: localPos.applyMatrix4(this.group.matrixWorld),
-      lookAt: localLook.applyMatrix4(this.group.matrixWorld),
-    };
+    if (!this.cachedFirstPersonCam) {
+      this.group.updateMatrixWorld(true);
+      this.cachedFirstPersonCam = {
+        pos: new THREE.Vector3(0, 2.08, 2.75).applyMatrix4(this.group.matrixWorld),
+        lookAt: new THREE.Vector3(0, 1.14, -0.45).applyMatrix4(this.group.matrixWorld),
+      };
+    }
+    return this.cachedFirstPersonCam;
   }
 
   public getStandPosWorld(): { pos: THREE.Vector3; facingYaw: number; cameraYaw: number } {
@@ -283,6 +292,46 @@ export class BlackjackTable3D {
     };
   }
 
+  public getNpcChairWorldPositions(): Array<{ seatIndex: number; seatLabel: string; worldPos: THREE.Vector3 }> {
+    this.group.updateMatrixWorld(true);
+    const labels = ['Silla Izq.', 'Silla Der.'];
+    return this.sideChairLocalPositions.map((pos, idx) => ({
+      seatIndex: idx,
+      seatLabel: labels[idx] ?? `Silla ${idx + 1}`,
+      worldPos: pos.clone().applyMatrix4(this.group.matrixWorld),
+    }));
+  }
+
+  private clearNpcCards(seatIndex?: number): void {
+    if (seatIndex !== undefined) {
+      const list = this.npcCardMeshes.get(seatIndex);
+      if (list) {
+        for (const cm of list) {
+          this.group.remove(cm.mesh);
+          cm.dispose();
+        }
+        this.npcCardMeshes.delete(seatIndex);
+      }
+      return;
+    }
+    for (const list of this.npcCardMeshes.values()) {
+      for (const cm of list) {
+        this.group.remove(cm.mesh);
+        cm.dispose();
+      }
+    }
+    this.npcCardMeshes.clear();
+  }
+
+  private getNpcCardTarget(seatIndex: number, cardIdx: number, total: number): THREE.Vector3 {
+    const side = seatIndex === 0 ? -1 : 1;
+    const baseX = side * 1.12;
+    const baseZ = 0.42;
+    const spread = 0.16;
+    const offset = (cardIdx - (total - 1) / 2) * spread;
+    return new THREE.Vector3(baseX + offset, FELT_Y + 0.012 + cardIdx * 0.005, baseZ + cardIdx * 0.03);
+  }
+
   private clearCards(): void {
     for (const cm of this.playerCardMeshes) {
       this.group.remove(cm.mesh);
@@ -295,6 +344,8 @@ export class BlackjackTable3D {
       cm.dispose();
     }
     this.dealerCardMeshes.length = 0;
+
+    this.clearNpcCards();
   }
 
   private getPlayerCardTarget(idx: number, total: number): THREE.Vector3 {
@@ -318,7 +369,22 @@ export class BlackjackTable3D {
     this.playerChipStack.setAmount(humanChips);
     this.activeBetStack.setAmount(state.phase === 'betting' ? 0 : state.activeBet);
 
-    // 1. New hand -> deal initial 2 player cards + 2 dealer cards (hole card face-down)
+    // 0. Sync NPC chairs occupancy & chip stacks
+    state.npcSeats.forEach((npc, i) => {
+      const rival = this.sideRivals[i];
+      if (rival) {
+        rival.setOccupied(npc.occupied);
+      }
+      const stack = this.sideStacks[i];
+      if (stack) {
+        stack.group.visible = npc.occupied;
+      }
+      if (!npc.occupied) {
+        this.clearNpcCards(i);
+      }
+    });
+
+    // 1. New hand -> deal initial 2 player cards + 2 dealer cards (hole card face-down) + NPC cards
     if (state.handNumber !== this.lastHandNumber && state.handNumber > 0) {
       this.lastHandNumber = state.handNumber;
       this.lastPlayerCount = 0;
@@ -341,7 +407,7 @@ export class BlackjackTable3D {
 
       // Deal alternating cards with smooth arcs
       state.playerCards.forEach((card, i) => {
-        const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, 0, 0));
+        const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, 0, 0), false);
         this.group.add(cm.mesh);
         this.playerCardMeshes.push(cm);
         cm.animateTo(
@@ -360,7 +426,7 @@ export class BlackjackTable3D {
       this.lastPlayerCount = state.playerCards.length;
 
       state.dealerCards.forEach((card, i) => {
-        const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, 0, 0));
+        const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, 0, 0), false);
         this.group.add(cm.mesh);
         this.dealerCardMeshes.push(cm);
         const faceUp = i === 0 || state.dealerHoleRevealed;
@@ -379,6 +445,28 @@ export class BlackjackTable3D {
       });
       this.lastDealerCount = state.dealerCards.length;
       this.lastHoleRevealed = state.dealerHoleRevealed;
+
+      // Deal initial cards to each occupied NPC chair
+      state.npcSeats.forEach((npc, seatIdx) => {
+        if (!npc.occupied || npc.cards.length === 0) return;
+        const meshes: CardMesh[] = [];
+        const yaw = seatIdx === 0 ? 0.42 : -0.42;
+        npc.cards.forEach((card, ci) => {
+          const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, yaw, 0));
+          this.group.add(cm.mesh);
+          meshes.push(cm);
+          cm.animateTo(
+            this.getNpcCardTarget(seatIdx, ci, npc.cards.length),
+            new THREE.Euler(0, yaw, 0),
+            {
+              duration: 0.4,
+              delay: 0.16 + seatIdx * 0.14 + ci * 0.16,
+              arcHeight: 0.22,
+            }
+          );
+        });
+        this.npcCardMeshes.set(seatIdx, meshes);
+      });
     }
 
     // 2. Player Hit or Double Down -> deal additional player cards
@@ -397,7 +485,7 @@ export class BlackjackTable3D {
 
       for (let i = this.lastPlayerCount; i < state.playerCards.length; i++) {
         const card = state.playerCards[i];
-        const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, 0, 0));
+        const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, 0, 0), false);
         this.group.add(cm.mesh);
         this.playerCardMeshes.push(cm);
         cm.animateTo(
@@ -446,7 +534,7 @@ export class BlackjackTable3D {
       this.croupier.triggerGesture('bet');
       for (let i = this.lastDealerCount; i < state.dealerCards.length; i++) {
         const card = state.dealerCards[i];
-        const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, 0, 0));
+        const cm = new CardMesh(card, this.shoePos, new THREE.Euler(Math.PI, 0, 0), false);
         this.group.add(cm.mesh);
         this.dealerCardMeshes.push(cm);
         cm.animateTo(
@@ -471,11 +559,39 @@ export class BlackjackTable3D {
       this.lastDealerCount = state.dealerCards.length;
     }
 
-    // 5. Hand Resolution -> penguin reactions + physical payout chip flights
+    // 5. Hand Resolution -> penguin reactions + physical payout chip flights + NPC additional cards
     if (event?.type === 'resolved') {
+      // Deal any extra cards drawn by NPCs during resolution
+      state.npcSeats.forEach((npc, seatIdx) => {
+        if (!npc.occupied) return;
+        const existing = this.npcCardMeshes.get(seatIdx) ?? [];
+        const yaw = seatIdx === 0 ? 0.42 : -0.42;
+        for (let ci = existing.length; ci < npc.cards.length; ci++) {
+          const cm = new CardMesh(npc.cards[ci], this.shoePos, new THREE.Euler(Math.PI, yaw, 0));
+          this.group.add(cm.mesh);
+          existing.push(cm);
+          cm.animateTo(
+            this.getNpcCardTarget(seatIdx, ci, npc.cards.length),
+            new THREE.Euler(0, yaw, 0),
+            { duration: 0.36, arcHeight: 0.2 }
+          );
+        }
+        this.npcCardMeshes.set(seatIdx, existing);
+
+        const rival = this.sideRivals[seatIdx];
+        if (rival) {
+          if (npc.outcome === 'blackjack' || npc.outcome === 'win') {
+            rival.triggerGesture('win');
+          } else if (npc.outcome === 'push') {
+            rival.triggerGesture('check');
+          } else if (npc.outcome === 'lose' || npc.outcome === 'bust') {
+            rival.triggerGesture('lose');
+          }
+        }
+      });
+
       if (state.outcome === 'blackjack' || state.outcome === 'win') {
         this.croupier.triggerGesture(state.dealerScore.isBust ? 'lose' : 'idle');
-        for (const r of this.sideRivals) r.triggerGesture('win');
         for (const cm of this.playerCardMeshes) cm.setHighlight(true);
 
         // Slide winning chips from croupier tray to player stack
@@ -500,7 +616,6 @@ export class BlackjackTable3D {
         );
       } else if (state.outcome === 'lose' || state.outcome === 'bust') {
         this.croupier.triggerGesture('win');
-        for (const r of this.sideRivals) r.triggerGesture('lose');
         for (const cm of this.playerCardMeshes) cm.setHighlight(false, true);
 
         // Croupier collects lost chips
@@ -527,6 +642,9 @@ export class BlackjackTable3D {
     }
     for (const cm of this.dealerCardMeshes) {
       cm.update(dt);
+    }
+    for (const list of this.npcCardMeshes.values()) {
+      for (const cm of list) cm.update(dt);
     }
     this.chipFlights.update(dt);
   }

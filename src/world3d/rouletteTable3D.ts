@@ -5,9 +5,11 @@ import {
   getPocketColor,
   PlacedBet,
   RouletteBetSpot,
+  RouletteNpcSeat,
   RouletteSpinResult,
 } from '../roulette/rouletteEngine';
 import { ChipStack3D } from './chipStack3D';
+import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
 import { PenguinModel } from './penguinModel';
 
 const FELT_Y = 1.045;
@@ -234,6 +236,12 @@ export class RouletteTable3D {
   private readonly winDolly: THREE.Group;
   private readonly croupier: PenguinModel;
   private readonly observers: PenguinModel[] = [];
+  private readonly observerStacks: ChipStack3D[] = [];
+  private readonly observerChairLocalPositions: THREE.Vector3[] = [
+    new THREE.Vector3(-2.55, 0, 0.25),
+    new THREE.Vector3(2.58, 0, 0.1),
+  ];
+  private lastNpcSeats: RouletteNpcSeat[] = [];
   private readonly chipsLayer = new THREE.Group();
 
   private readonly spotPositions = new Map<string, THREE.Vector3>();
@@ -253,6 +261,8 @@ export class RouletteTable3D {
   private lastTickStep = 0;
   private pendingResult: RouletteSpinResult | null = null;
   private onSpinComplete: ((res: RouletteSpinResult) => void) | null = null;
+  private cachedTableCam: { pos: THREE.Vector3; lookAt: THREE.Vector3 } | null = null;
+  private cachedWheelCam: { pos: THREE.Vector3; lookAt: THREE.Vector3 } | null = null;
 
   constructor(audio: Roulette3DAudioHooks = {}) {
     this.audio = audio;
@@ -262,14 +272,13 @@ export class RouletteTable3D {
 
     // 3D Ivory Pearl Ball
     this.ballMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.036, 14, 12),
+      new THREE.SphereGeometry(0.036, 12, 10),
       new THREE.MeshStandardMaterial({
         color: 0xf8fafc,
         roughness: 0.12,
         metalness: 0.18,
       })
     );
-    this.ballMesh.castShadow = true;
     this.ballMesh.position.set(WHEEL_X + this.ballRadius, this.ballHeight, WHEEL_Z);
     this.group.add(this.ballMesh);
 
@@ -318,20 +327,33 @@ export class RouletteTable3D {
 
     this.group.add(this.chipsLayer);
 
-    // Croupier Penguin beside the wheel + 2 Observer Penguins
-    this.croupier = new PenguinModel('tophat', 0.3, 1.0);
+    // Croupier Penguin beside the wheel + 2 Seated Observer Penguins on velvet chairs
+    this.croupier = new PenguinModel('dealer', 0.3, 1.02);
     this.croupier.group.position.set(-0.35, 0.28, -1.42);
     this.croupier.group.rotation.y = 0; // faces +Z toward table
     this.group.add(this.croupier.group);
 
     const obs1 = new PenguinModel('monocle', 1.4, 0.94);
-    obs1.group.position.set(-2.55, 0.32, 0.25);
-    obs1.group.lookAt(WHEEL_X, 0.32, WHEEL_Z);
+    obs1.group.position.set(-2.55, 0.44, 0.25);
+    obs1.group.lookAt(WHEEL_X, 0.44, WHEEL_Z);
     const obs2 = new PenguinModel('sunglasses', 2.8, 0.94);
-    obs2.group.position.set(2.58, 0.32, 0.1);
-    obs2.group.lookAt(MAT_X, 0.32, MAT_Z);
+    obs2.group.position.set(2.58, 0.44, 0.1);
+    obs2.group.lookAt(MAT_X, 0.44, MAT_Z);
     this.observers.push(obs1, obs2);
     this.group.add(obs1.group, obs2.group);
+
+    // Decorative rail chip stacks for each seated NPC
+    const railStackPositions = [
+      new THREE.Vector3(-1.95, FELT_Y, 0.72),
+      new THREE.Vector3(1.98, FELT_Y, 0.72),
+    ];
+    for (const pos of railStackPositions) {
+      const st = new ChipStack3D(pos, 5);
+      st.group.scale.setScalar(0.8);
+      st.setAmount(450);
+      this.observerStacks.push(st);
+      this.group.add(st.group);
+    }
   }
 
   private buildTableAndWheel(): void {
@@ -351,65 +373,55 @@ export class RouletteTable3D {
       metalness: 0.04,
     });
 
+    const batcher = new StaticMeshBatcher();
+
     // Twin pedestals
+    const pedGeo = new THREE.CylinderGeometry(0.42, 0.58, 0.84, 14);
     for (const px of [-1.25, 1.05]) {
-      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 0.84, 16), matWood);
-      ped.position.set(px, 0.42, 0);
-      ped.castShadow = true;
-      ped.receiveShadow = true;
-      this.group.add(ped);
+      batcher.add(pedGeo, matWood, makeMatrix(px, 0.42, 0));
     }
+    pedGeo.dispose();
 
-    // Main table slab & padded rail
-    const tableBody = new THREE.Mesh(new THREE.BoxGeometry(4.48, 0.22, 2.08), matWood);
-    tableBody.position.set(0, 0.92, 0);
-    tableBody.castShadow = true;
-    tableBody.receiveShadow = true;
-    this.group.add(tableBody);
+    // Main table slab & felt base
+    const tableBodyGeo = new THREE.BoxGeometry(4.48, 0.22, 2.08);
+    batcher.add(tableBodyGeo, matWood, makeMatrix(0, 0.92, 0));
+    tableBodyGeo.dispose();
 
-    const feltBase = new THREE.Mesh(new THREE.BoxGeometry(4.18, 0.04, 1.8), matFeltBase);
-    feltBase.position.set(0, 1.025, 0);
-    feltBase.receiveShadow = true;
-    this.group.add(feltBase);
+    const feltBaseGeo = new THREE.BoxGeometry(4.18, 0.04, 1.8);
+    batcher.add(feltBaseGeo, matFeltBase, makeMatrix(0, 1.025, 0));
+    feltBaseGeo.dispose();
 
     // Brass edge rails
+    const railGeo = new THREE.BoxGeometry(4.28, 0.045, 0.045);
     for (const rz of [-0.94, 0.94]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(4.28, 0.045, 0.045), matBrass);
-      rail.position.set(0, 1.05, rz);
-      this.group.add(rail);
+      batcher.add(railGeo, matBrass, makeMatrix(0, 1.05, rz));
     }
+    railGeo.dispose();
 
-    // ===== 3D European Roulette Wheel =====
-    const wheelBowl = new THREE.Group();
-    wheelBowl.position.set(WHEEL_X, FELT_Y, WHEEL_Z);
+    // Static outer wheel bowl (outer rim, brass track, 8 diamond deflectors)
+    const outerRimGeo = new THREE.TorusGeometry(0.74, 0.075, 10, 32);
+    batcher.add(outerRimGeo, matWood, makeMatrix(WHEEL_X, FELT_Y + 0.085, WHEEL_Z, Math.PI / 2, 0, 0));
+    outerRimGeo.dispose();
 
-    const outerRim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.74, 0.075, 12, 36),
-      matWood
-    );
-    outerRim.rotation.x = Math.PI / 2;
-    outerRim.position.y = 0.085;
-    outerRim.castShadow = true;
-    wheelBowl.add(outerRim);
+    const brassTrackGeo = new THREE.TorusGeometry(0.67, 0.02, 8, 32);
+    batcher.add(brassTrackGeo, matBrass, makeMatrix(WHEEL_X, FELT_Y + 0.12, WHEEL_Z, Math.PI / 2, 0, 0));
+    brassTrackGeo.dispose();
 
-    const brassTrack = new THREE.Mesh(
-      new THREE.TorusGeometry(0.67, 0.02, 8, 36),
-      matBrass
-    );
-    brassTrack.rotation.x = Math.PI / 2;
-    brassTrack.position.y = 0.12;
-    wheelBowl.add(brassTrack);
-
-    // 8 Brass diamond ball deflectors on the outer bowl
+    const deflectorGeo = new THREE.OctahedronGeometry(0.028, 0);
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      const deflector = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), matBrass);
-      deflector.position.set(Math.cos(a) * 0.61, 0.095, Math.sin(a) * 0.61);
-      wheelBowl.add(deflector);
+      batcher.add(
+        deflectorGeo,
+        matBrass,
+        makeMatrix(WHEEL_X + Math.cos(a) * 0.61, FELT_Y + 0.095, WHEEL_Z + Math.sin(a) * 0.61)
+      );
     }
+    deflectorGeo.dispose();
+
+    batcher.buildInto(this.group);
 
     // Rotating Inner Rotor
-    this.wheelRotor.position.y = 0.045;
+    this.wheelRotor.position.set(WHEEL_X, FELT_Y + 0.045, WHEEL_Z);
     const rotorDisc = new THREE.Mesh(
       new THREE.CylinderGeometry(0.57, 0.57, 0.04, 37),
       [
@@ -422,34 +434,59 @@ export class RouletteTable3D {
         matWood,
       ]
     );
-    rotorDisc.receiveShadow = true;
+    freezeStaticObject(rotorDisc);
     this.wheelRotor.add(rotorDisc);
 
-    // Central gleaming brass cone & 4-spoke spinner turret
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.22, 20), matBrass);
-    cone.position.y = 0.13;
-    this.wheelRotor.add(cone);
+    // Batch rotor brass turret (cone + finial + 4 spokes -> 1 draw call)
+    const rotorBatcher = new StaticMeshBatcher();
+    const coneGeo = new THREE.ConeGeometry(0.22, 0.22, 16);
+    rotorBatcher.add(coneGeo, matBrass, makeMatrix(0, 0.13, 0));
+    coneGeo.dispose();
 
-    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), matBrass);
-    finial.position.y = 0.26;
-    this.wheelRotor.add(finial);
+    const finialGeo = new THREE.SphereGeometry(0.055, 10, 10);
+    rotorBatcher.add(finialGeo, matBrass, makeMatrix(0, 0.26, 0));
+    finialGeo.dispose();
 
+    const spokeGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.26, 6);
     for (let s = 0; s < 4; s++) {
       const a = (s / 4) * Math.PI * 2;
-      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 8), matBrass);
-      spoke.rotation.z = Math.PI / 2;
-      spoke.rotation.y = a;
-      spoke.position.set(Math.cos(a) * 0.11, 0.19, Math.sin(a) * 0.11);
-      this.wheelRotor.add(spoke);
+      rotorBatcher.add(
+        spokeGeo,
+        matBrass,
+        makeMatrix(Math.cos(a) * 0.11, 0.19, Math.sin(a) * 0.11, 0, a, Math.PI / 2)
+      );
     }
+    spokeGeo.dispose();
+    rotorBatcher.buildInto(this.wheelRotor);
 
-    wheelBowl.add(this.wheelRotor);
-    this.group.add(wheelBowl);
+    this.group.add(this.wheelRotor);
 
-    // Warm overhead pendant light
-    const light = new THREE.PointLight(0xffd280, 18, 13, 1.5);
-    light.position.set(0, 3.65, 0.2);
-    this.group.add(light);
+    // 2 Luxury Velvet Chairs for Roulette NPC Seats (Left & Right)
+    const matVelvet = new THREE.MeshStandardMaterial({
+      color: 0x0f2e42,
+      roughness: 0.78,
+      metalness: 0.06,
+    });
+    const chairTargets = [
+      new THREE.Vector3(WHEEL_X, 0, WHEEL_Z),
+      new THREE.Vector3(MAT_X, 0, MAT_Z),
+    ];
+    this.observerChairLocalPositions.forEach((pos, idx) => {
+      const chair = new THREE.Group();
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.14, 0.48, 12), matBrass);
+      ped.position.y = 0.24;
+      const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.38, 0.14, 16), matVelvet);
+      cushion.position.y = 0.52;
+      cushion.castShadow = true;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.62, 0.12), matVelvet);
+      back.position.set(0, 0.86, -0.32);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.14), matBrass);
+      trim.position.set(0, 1.19, -0.32);
+      chair.add(ped, cushion, back, trim);
+      chair.position.copy(pos);
+      chair.lookAt(chairTargets[idx]);
+      this.group.add(chair);
+    });
   }
 
   private buildBettingMatAndHitboxes(): void {
@@ -463,10 +500,11 @@ export class RouletteTable3D {
     );
     matPlane.rotation.x = -Math.PI / 2;
     matPlane.position.set(MAT_X, FELT_Y + 0.004, MAT_Z);
-    matPlane.receiveShadow = true;
+    freezeStaticObject(matPlane);
     this.group.add(matPlane);
 
     const invisibleMat = new THREE.MeshBasicMaterial({ visible: false });
+    const sharedHitGeo = new THREE.PlaneGeometry(1, 1);
 
     // Map texture pixel coords (1280 x 740) -> local table XZ coords
     const pxToX = (px: number) => MAT_X - MAT_W / 2 + (px / 1280) * MAT_W;
@@ -487,9 +525,11 @@ export class RouletteTable3D {
       const lw = pwToW(wPx);
       const ld = phToD(hPx);
 
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(lw, ld), invisibleMat);
+      const mesh = new THREE.Mesh(sharedHitGeo, invisibleMat);
       mesh.rotation.x = -Math.PI / 2;
+      mesh.scale.set(lw, ld, 1);
       mesh.position.set(lx, FELT_Y + yOffset, lz);
+      freezeStaticObject(mesh);
       const info: RouletteHitInfo = {
         spot,
         localPos: new THREE.Vector3(lx, FELT_Y + 0.006, lz),
@@ -661,6 +701,7 @@ export class RouletteTable3D {
     this.lastTickStep = 0;
 
     this.croupier.triggerGesture('bet');
+    this.croupier.setLookTarget(-0.34, 0.14);
     for (const obs of this.observers) obs.triggerGesture('thinking');
 
     // Compute exact local pocket angle on the rotor so ball settles inside the winning slot
@@ -671,19 +712,48 @@ export class RouletteTable3D {
   }
 
   public getCameraWorld(focus: RouletteCameraFocus): { pos: THREE.Vector3; lookAt: THREE.Vector3 } {
+    if (focus === 'wheel') {
+      if (!this.cachedWheelCam) {
+        this.group.updateMatrixWorld(true);
+        this.cachedWheelCam = {
+          pos: new THREE.Vector3(-1.18, 2.28, 1.32).applyMatrix4(this.group.matrixWorld),
+          lookAt: new THREE.Vector3(WHEEL_X, FELT_Y + 0.06, WHEEL_Z).applyMatrix4(this.group.matrixWorld),
+        };
+      }
+      return this.cachedWheelCam;
+    }
+    if (!this.cachedTableCam) {
+      this.group.updateMatrixWorld(true);
+      this.cachedTableCam = {
+        pos: new THREE.Vector3(0.32, 2.66, 2.38).applyMatrix4(this.group.matrixWorld),
+        lookAt: new THREE.Vector3(0.18, FELT_Y, 0.04).applyMatrix4(this.group.matrixWorld),
+      };
+    }
+    return this.cachedTableCam;
+  }
+
+  public syncNpcSeats(seats: RouletteNpcSeat[]): void {
+    this.lastNpcSeats = seats;
+    seats.forEach((seat, idx) => {
+      const obs = this.observers[idx];
+      if (obs) {
+        obs.setOccupied(seat.occupied);
+      }
+      const st = this.observerStacks[idx];
+      if (st) {
+        st.group.visible = seat.occupied;
+      }
+    });
+  }
+
+  public getNpcChairWorldPositions(): Array<{ seatIndex: number; seatLabel: string; worldPos: THREE.Vector3 }> {
     this.group.updateMatrixWorld(true);
-    const localPos =
-      focus === 'wheel'
-        ? new THREE.Vector3(-1.18, 2.28, 1.32)
-        : new THREE.Vector3(0.32, 2.66, 2.38);
-    const localLook =
-      focus === 'wheel'
-        ? new THREE.Vector3(WHEEL_X, FELT_Y + 0.06, WHEEL_Z)
-        : new THREE.Vector3(0.18, FELT_Y, 0.04);
-    return {
-      pos: localPos.applyMatrix4(this.group.matrixWorld),
-      lookAt: localLook.applyMatrix4(this.group.matrixWorld),
-    };
+    const labels = ['Silla Rueda (Izq.)', 'Silla Tapete (Der.)'];
+    return this.observerChairLocalPositions.map((pos, idx) => ({
+      seatIndex: idx,
+      seatLabel: labels[idx] ?? `Silla ${idx + 1}`,
+      worldPos: pos.clone().applyMatrix4(this.group.matrixWorld),
+    }));
   }
 
   public getStandPosWorld(): { pos: THREE.Vector3; facingYaw: number; cameraYaw: number } {
@@ -765,15 +835,22 @@ export class RouletteTable3D {
         }
 
         // Penguin reactions & audio
+        this.croupier.setLookTarget(0, 0.04);
         if (res.totalPayout > 0) {
           this.croupier.triggerGesture('check');
-          for (const obs of this.observers) obs.triggerGesture('win');
           this.audio.onWin?.();
         } else {
           this.croupier.triggerGesture('idle');
-          for (const obs of this.observers) obs.triggerGesture('lose');
           this.audio.onLose?.();
         }
+        this.observers.forEach((obs, idx) => {
+          const seat = this.lastNpcSeats[idx];
+          if (seat && seat.occupied) {
+            obs.triggerGesture(seat.lastPayout > 0 ? 'win' : 'lose');
+          } else {
+            obs.triggerGesture(res.totalPayout > 0 ? 'win' : 'lose');
+          }
+        });
 
         const cb = this.onSpinComplete;
         this.onSpinComplete = null;
