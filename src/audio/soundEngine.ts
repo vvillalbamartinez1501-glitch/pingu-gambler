@@ -1,6 +1,7 @@
 /**
  * Pure Web Audio API sound synthesizer for Pingu-Gambler ("Iceberg Lounge").
- * Zero external audio assets — all SFX and subtle polar lounge ambience are synthesized on the fly.
+ * Zero external audio assets — all SFX, footsteps, polar wind, and mellow arctic lounge jazz chords
+ * are synthesized procedurally.
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -8,6 +9,8 @@ export class SoundEngine {
   private ambienceGain: GainNode | null = null;
   private ambienceSource: AudioBufferSourceNode | null = null;
   private ambienceActive = false;
+  private loungeTimer: number | null = null;
+  private chordStep = 0;
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -49,7 +52,7 @@ export class SoundEngine {
     return this.muted;
   }
 
-  /** Subtle polar wind & warm Iceberg Lounge room tone */
+  /** Subtle polar wind + mellow procedural arctic lounge jazz chords */
   public startAmbience(): void {
     if (this.muted || this.ambienceActive) return;
     const ctx = this.ensureContext();
@@ -59,13 +62,12 @@ export class SoundEngine {
       const bufferSize = ctx.sampleRate * 4;
       const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
       const output = noiseBuffer.getChannelData(0);
-      // Soft pink-ish / brown-ish noise for gentle arctic breeze
       let lastOut = 0;
       for (let i = 0; i < bufferSize; i++) {
         const white = Math.random() * 2 - 1;
         output[i] = (lastOut + 0.025 * white) / 1.025;
         lastOut = output[i];
-        output[i] *= 2.4;
+        output[i] *= 2.2;
       }
 
       const noise = ctx.createBufferSource();
@@ -74,21 +76,20 @@ export class SoundEngine {
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.value = 320;
-      filter.Q.value = 1.8;
+      filter.frequency.value = 300;
+      filter.Q.value = 1.9;
 
-      // Gentle slow LFO modulation on wind pitch
       const lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
-      lfo.frequency.value = 0.12;
-      lfoGain.gain.value = 110;
+      lfo.frequency.value = 0.11;
+      lfoGain.gain.value = 95;
       lfo.connect(lfoGain);
       lfoGain.connect(filter.frequency);
       lfo.start();
 
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.028, ctx.currentTime + 1.5);
+      gain.gain.exponentialRampToValueAtTime(0.02, ctx.currentTime + 1.5);
 
       noise.connect(filter);
       filter.connect(gain);
@@ -98,12 +99,64 @@ export class SoundEngine {
       this.ambienceSource = noise;
       this.ambienceGain = gain;
       this.ambienceActive = true;
+
+      this.startLoungeJazzLoop();
     } catch {
       // Ignore audio init errors
     }
   }
 
+  private startLoungeJazzLoop(): void {
+    if (this.loungeTimer !== null) return;
+    // Mellow midnight jazz progression: Dm9 -> G13 -> Cmaj9 -> A7alt
+    const chords = [
+      [146.83, 220.0, 261.63, 329.63, 349.23],
+      [196.0, 246.94, 329.63, 349.23, 440.0],
+      [130.81, 196.0, 246.94, 293.66, 329.63],
+      [110.0, 196.0, 246.94, 277.18, 329.63],
+    ];
+
+    const playChord = () => {
+      if (this.muted || !this.ambienceActive) return;
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+
+      const chord = chords[this.chordStep % chords.length];
+      this.chordStep++;
+
+      const now = ctx.currentTime;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 780;
+      lp.connect(ctx.destination);
+
+      chord.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx === 0 ? 'sine' : 'triangle';
+        const t = now + idx * 0.045;
+        osc.frequency.setValueAtTime(freq, t);
+
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(idx === 0 ? 0.016 : 0.009, t + 0.35);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 4.3);
+
+        osc.connect(gain);
+        gain.connect(lp);
+        osc.start(t);
+        osc.stop(t + 4.4);
+      });
+    };
+
+    playChord();
+    this.loungeTimer = window.setInterval(playChord, 4400);
+  }
+
   public stopAmbience(): void {
+    if (this.loungeTimer !== null) {
+      window.clearInterval(this.loungeTimer);
+      this.loungeTimer = null;
+    }
     if (!this.ambienceActive) return;
     try {
       if (this.ambienceGain && this.ctx) {
@@ -125,6 +178,28 @@ export class SoundEngine {
     this.ambienceSource = null;
     this.ambienceGain = null;
     this.ambienceActive = false;
+  }
+
+  /** Soft penguin footstep on polished ice/marble floor */
+  public playFootstep(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const baseFreq = 125 + Math.random() * 35;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.045);
+
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.05);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.055);
   }
 
   /** Crisp linen card flick/slide on felt */
@@ -247,7 +322,6 @@ export class SoundEngine {
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    // Cmaj9 crystalline arpeggio
     const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
     notes.forEach((freq, i) => {
       const t = now + i * 0.065;

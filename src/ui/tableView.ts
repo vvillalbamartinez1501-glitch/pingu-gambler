@@ -14,43 +14,85 @@ const FISH_CHIP_SVG = `
   </svg>
 `;
 
+export interface TableViewOptions {
+  onStandUp?: () => void;
+  onSoundToggle?: () => void;
+}
+
 export class TableView {
   private root: HTMLElement;
   private engine: PokerEngine;
   private sound: SoundEngine;
+  private options: TableViewOptions;
   private botTimer: number | null = null;
   private runoutTimer: number | null = null;
   private raiseValue = 0;
   private showRulesModal = false;
   private lastCommunityCount = 0;
   private lastHandNumber = 0;
+  private active = false;
 
-  constructor(root: HTMLElement, engine: PokerEngine, sound: SoundEngine) {
+  constructor(
+    root: HTMLElement,
+    engine: PokerEngine,
+    sound: SoundEngine,
+    options: TableViewOptions = {}
+  ) {
     this.root = root;
     this.engine = engine;
     this.sound = sound;
+    this.options = options;
 
     this.engine.subscribe((state, event) => {
-      this.handleEngineEvent(state, event);
+      if (this.active) {
+        this.handleEngineEvent(state, event);
+      }
       this.render(state);
-      this.scheduleAutomation(state);
+      if (this.active) {
+        this.scheduleAutomation(state);
+      }
     });
 
     this.bindGlobalShortcuts();
     this.render(this.engine.getState());
   }
 
-  private bindGlobalShortcuts(): void {
-    window.addEventListener('pointerdown', () => {
-      this.sound.unlock();
-    }, { once: true });
+  public setActive(isActive: boolean): void {
+    this.active = isActive;
+    if (isActive) {
+      const state = this.engine.getState();
+      if (state.street === 'idle') {
+        this.engine.startNewHand();
+      } else {
+        this.render(state);
+        this.scheduleAutomation(state);
+      }
+    } else {
+      this.clearTimers();
+      this.showRulesModal = false;
+    }
+  }
 
+  public refresh(): void {
+    this.render(this.engine.getState());
+  }
+
+  private bindGlobalShortcuts(): void {
     window.addEventListener('keydown', (e) => {
-      if (this.showRulesModal && e.key === 'Escape') {
-        this.showRulesModal = false;
-        this.render(this.engine.getState());
+      if (!this.active) return;
+
+      if (e.key === 'Escape') {
+        if (this.showRulesModal) {
+          this.showRulesModal = false;
+          this.render(this.engine.getState());
+        } else {
+          this.options.onStandUp?.();
+        }
         return;
       }
+
+      if (this.showRulesModal) return;
+
       const state = this.engine.getState();
       if (state.street === 'showdown') {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -139,12 +181,12 @@ export class TableView {
 
   private scheduleAutomation(state: GameState): void {
     this.clearTimers();
+    if (!this.active) return;
 
     if (state.street === 'showdown' || state.street === 'idle') {
       return;
     }
 
-    // All-in dramatic runout pacing
     if (state.isRunout) {
       this.runoutTimer = window.setTimeout(() => {
         this.engine.stepRunout();
@@ -154,7 +196,6 @@ export class TableView {
 
     const active = state.players[state.activePlayerIndex];
     if (active && !active.isHuman) {
-      // Natural human-like thinking delay (650ms - 1250ms)
       const delay = 650 + Math.floor(Math.random() * 600);
       this.botTimer = window.setTimeout(() => {
         const decision = this.engine.computeBotDecision();
@@ -244,10 +285,7 @@ export class TableView {
       ? `<div class="action-badge ${player.folded ? 'badge-fold' : player.allIn ? 'badge-allin' : ''}">${player.lastAction}</div>`
       : '';
 
-    const winBadge =
-      isWinner
-        ? `<div class="win-pill">+${player.wonAmount}</div>`
-        : '';
+    const winBadge = isWinner ? `<div class="win-pill">+${player.wonAmount}</div>` : '';
 
     const dealerButton = isDealer
       ? `<div class="dealer-puck" title="Repartidor (Dealer)">D</div>`
@@ -290,7 +328,7 @@ export class TableView {
     if (state.street === 'idle') {
       return `
         <div class="dock-inner dock-center">
-          <button class="btn btn-gold btn-lg" data-action="start-hand">Sentarse y Repartir</button>
+          <button class="btn btn-gold btn-lg" data-action="start-hand">Repartir Cartas</button>
         </div>
       `;
     }
@@ -428,7 +466,7 @@ export class TableView {
               <div><strong>9. Pareja</strong> — Dos cartas iguales</div>
               <div><strong>10. Carta Alta</strong> — La carta más alta decide</div>
             </div>
-            <p class="shortcuts-hint"><strong>Atajos:</strong> <code>F</code> Retirarse · <code>C</code> Pasar/Igualar · <code>R</code> Subir · <code>Enter</code> Siguiente mano</p>
+            <p class="shortcuts-hint"><strong>Atajos:</strong> <code>F</code> Retirarse · <code>C</code> Pasar/Igualar · <code>R</code> Subir · <code>Enter</code> Siguiente mano · <code>Esc</code> Levantarse</p>
           </div>
         </div>
       </div>
@@ -474,23 +512,21 @@ export class TableView {
         : '';
 
     this.root.innerHTML = `
-      <div class="lounge-shell">
-        <div class="arctic-bg" aria-hidden="true">
-          <div class="aurora-glow"></div>
-          <div class="lamp-cone"></div>
-          <div class="snow-layer"></div>
-        </div>
-
+      <div class="lounge-shell poker-hud-shell">
         <header class="top-hud">
           <div class="brand-pill">
             <span class="brand-crest">❄</span>
             <div class="brand-text">
-              <span class="brand-title">ICEBERG LOUNGE</span>
+              <span class="brand-title">MESA VIP · TEXAS HOLD'EM</span>
               <span class="brand-sub">Mano #${state.handNumber || 1} · Ciegas ${state.smallBlind}/${state.bigBlind}</span>
             </div>
           </div>
 
           <div class="hud-actions">
+            <button class="standup-btn" data-action="stand-up" title="Volver a caminar por el casino (Esc)">
+              <span>← Levantarse</span>
+              <kbd>Esc</kbd>
+            </button>
             <div class="wins-pill" title="Manos ganadas">
               <span>🏆</span>
               <span>${state.handsWonByHuman}</span>
@@ -505,11 +541,9 @@ export class TableView {
         </header>
 
         <main class="table-stage">
-          <div class="poker-table">
-            <div class="table-rim">
-              <div class="table-felt">
-                <div class="felt-emblem" aria-hidden="true">PINGU · GAMBLER</div>
-
+          <div class="poker-table poker-table-3d-overlay">
+            <div class="table-rim table-rim-glass">
+              <div class="table-felt table-felt-glass">
                 <div class="board-center">
                   <div class="pot-banner">
                     ${FISH_CHIP_SVG}
@@ -568,8 +602,12 @@ export class TableView {
           case 'raise':
             this.engine.applyAction({ type: 'raise', amount: this.raiseValue });
             break;
+          case 'stand-up':
+            this.options.onStandUp?.();
+            break;
           case 'toggle-mute':
             this.sound.toggleMute();
+            this.options.onSoundToggle?.();
             this.render(this.engine.getState());
             break;
           case 'open-rules':

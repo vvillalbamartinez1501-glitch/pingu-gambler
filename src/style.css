@@ -39,6 +39,238 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+/* ===== Shell & 3D World Layers ===== */
+.world-canvas-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: var(--bg-midnight);
+}
+
+.casino-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.casino-canvas:active {
+  cursor: grabbing;
+}
+
+/* Explore Mode HUD Overlay */
+.explore-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.explore-hud.is-visible {
+  opacity: 1;
+}
+
+.explore-hud .top-hud,
+.explore-hud .interact-prompt,
+.explore-hud .touch-joystick {
+  pointer-events: auto;
+}
+
+.explore-center-prompts {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 24px;
+}
+
+.interact-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  border: 1.5px solid var(--amber-gold);
+  background: rgba(7, 22, 36, 0.88);
+  color: var(--frost-white);
+  font-family: var(--font-sans);
+  font-size: 0.96rem;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 10px 32px rgba(0, 0, 0, 0.55),
+    0 0 24px rgba(245, 184, 65, 0.32);
+  animation: promptFloat 1.8s ease-in-out infinite;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.interact-prompt[hidden] {
+  display: none;
+}
+
+.interact-prompt:hover {
+  transform: scale(1.04);
+  background: rgba(13, 39, 60, 0.95);
+}
+
+.interact-prompt kbd,
+.controls-hint-pill kbd,
+.standup-btn kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(245, 184, 65, 0.2);
+  border: 1px solid rgba(245, 184, 65, 0.55);
+  color: var(--amber-gold);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+@keyframes promptFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.explore-bottom-bar {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px 18px 18px;
+}
+
+.controls-hint-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(6, 18, 30, 0.74);
+  border: 1px solid rgba(165, 224, 255, 0.18);
+  backdrop-filter: blur(8px);
+  font-size: 0.78rem;
+  color: rgba(238, 247, 255, 0.85);
+}
+
+.hint-sep {
+  opacity: 0.45;
+}
+
+/* Virtual Touch Joystick (Mobile/Coarse pointers only) */
+.touch-joystick {
+  display: none;
+  position: fixed;
+  left: 20px;
+  bottom: 24px;
+  width: 96px;
+  height: 96px;
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .touch-joystick {
+    display: grid;
+    place-items: center;
+  }
+  .controls-hint-pill {
+    display: none;
+  }
+}
+
+.joystick-base {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background: rgba(8, 24, 40, 0.62);
+  border: 1.5px solid rgba(125, 211, 252, 0.35);
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(6px);
+}
+
+.joystick-knob {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fde68a, #d97706);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+/* Poker Mode Transparent 3D Overlay */
+.poker-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.32s ease, visibility 0.32s ease;
+  background: radial-gradient(ellipse 75% 65% at 50% 48%, rgba(4, 15, 25, 0.14) 0%, rgba(3, 10, 18, 0.68) 100%);
+}
+
+.poker-overlay:not(.is-visible) * {
+  pointer-events: none !important;
+}
+
+.poker-overlay.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.standup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(165, 224, 255, 0.28);
+  background: var(--surface-glass);
+  color: var(--frost-white);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+}
+
+.standup-btn:hover {
+  border-color: var(--amber-gold);
+  background: rgba(15, 42, 62, 0.92);
+  transform: translateY(-1px);
+}
+
+.poker-table-3d-overlay .table-rim-glass {
+  background: linear-gradient(160deg, rgba(39, 55, 77, 0.34) 0%, rgba(17, 27, 39, 0.28) 100%);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.38),
+    0 0 0 1.5px rgba(245, 184, 65, 0.38);
+  backdrop-filter: blur(2px);
+}
+
+.poker-table-3d-overlay .table-felt-glass {
+  background: radial-gradient(
+    ellipse 68% 62% at 50% 44%,
+    rgba(15, 76, 84, 0.42) 0%,
+    rgba(10, 54, 62, 0.46) 56%,
+    rgba(6, 33, 39, 0.54) 100%
+  );
+  box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.35);
+}
+
 /* ===== Shell & Arctic Lounge Ambience ===== */
 .lounge-shell {
   position: relative;
