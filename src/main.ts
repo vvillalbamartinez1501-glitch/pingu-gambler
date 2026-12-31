@@ -1,10 +1,12 @@
 import './style.css';
 import { SoundEngine } from './audio/soundEngine';
 import { BlackjackEngine } from './blackjack/blackjackEngine';
+import { PlinkoEngine } from './plinko/plinkoEngine';
 import { PokerEngine } from './poker/engine';
 import { RouletteEngine } from './roulette/rouletteEngine';
 import { SlotsEngine } from './slots/slotsEngine';
 import { BlackjackHud } from './ui/blackjackHud';
+import { PlinkoHud } from './ui/plinkoHud';
 import { PokerHud } from './ui/pokerHud';
 import { RouletteHud } from './ui/rouletteHud';
 import { SlotsHud } from './ui/slotsHud';
@@ -57,7 +59,7 @@ appRoot.innerHTML = `
         <span class="hint-sep">·</span>
         <span>Ratón / <kbd>Q</kbd><kbd>E</kbd> Cámara</span>
         <span class="hint-sep">·</span>
-        <span>Póker · Slots · Blackjack · Ruleta</span>
+        <span>Póker · Slots · Blackjack · Ruleta · Plinko</span>
       </div>
     </div>
   </div>
@@ -66,6 +68,7 @@ appRoot.innerHTML = `
   <div id="slots-overlay" class="poker-overlay slots-overlay" aria-hidden="true"></div>
   <div id="blackjack-overlay" class="poker-overlay blackjack-overlay" aria-hidden="true"></div>
   <div id="roulette-overlay" class="poker-overlay roulette-overlay" aria-hidden="true"></div>
+  <div id="plinko-overlay" class="poker-overlay plinko-overlay" aria-hidden="true"></div>
 `;
 
 const canvasRoot = document.getElementById('world-canvas-root')!;
@@ -74,6 +77,7 @@ const pokerOverlay = document.getElementById('poker-overlay')!;
 const slotsOverlay = document.getElementById('slots-overlay')!;
 const blackjackOverlay = document.getElementById('blackjack-overlay')!;
 const rouletteOverlay = document.getElementById('roulette-overlay')!;
+const plinkoOverlay = document.getElementById('plinko-overlay')!;
 const interactPrompt = document.getElementById('zone-interact-prompt') as HTMLButtonElement;
 const interactLabel = document.getElementById('zone-interact-label')!;
 const exploreMuteBtn = document.getElementById('explore-mute-btn') as HTMLButtonElement;
@@ -86,13 +90,13 @@ const pokerEngine = new PokerEngine(true);
 const slotsEngine = new SlotsEngine();
 const blackjackEngine = new BlackjackEngine();
 const rouletteEngine = new RouletteEngine();
+const plinkoEngine = new PlinkoEngine();
 
 const syncExploreHud = () => {
   exploreChipsValue.textContent = pokerEngine.getHumanChips().toLocaleString('es-ES');
   exploreMuteBtn.textContent = sound.isMuted() ? '🔇' : '🔊';
 };
 
-// Unlock Web Audio on first user interaction
 const unlockAudioOnce = () => {
   sound.unlock();
 };
@@ -107,6 +111,7 @@ const refreshAllHuds = () => {
   slotsHud.refresh();
   blackjackHud.refresh();
   rouletteHud.refresh();
+  plinkoHud.refresh();
 };
 
 const pokerHud = new PokerHud(pokerOverlay, pokerEngine, sound, {
@@ -162,19 +167,33 @@ const rouletteHud = new RouletteHud(
   }
 );
 
+const syncPlinkoLayout3D = () => {
+  casinoWorld?.rebuildPlinkoBoard(
+    plinkoEngine.getPegs(),
+    plinkoEngine.getMultipliers(),
+    plinkoEngine.getPegRadius(),
+    plinkoEngine.getBallRadius()
+  );
+};
+
+const plinkoHud = new PlinkoHud(plinkoOverlay, plinkoEngine, pokerEngine, sound, {
+  onStandUp: () => {
+    casinoWorld.standUpToExplore();
+  },
+  onSoundToggle: refreshAllHuds,
+  onLayoutChange: syncPlinkoLayout3D,
+});
+
 const hideAllGameOverlays = () => {
-  pokerOverlay.classList.remove('is-visible');
-  pokerOverlay.setAttribute('aria-hidden', 'true');
-  slotsOverlay.classList.remove('is-visible');
-  slotsOverlay.setAttribute('aria-hidden', 'true');
-  blackjackOverlay.classList.remove('is-visible');
-  blackjackOverlay.setAttribute('aria-hidden', 'true');
-  rouletteOverlay.classList.remove('is-visible');
-  rouletteOverlay.setAttribute('aria-hidden', 'true');
+  for (const ov of [pokerOverlay, slotsOverlay, blackjackOverlay, rouletteOverlay, plinkoOverlay]) {
+    ov.classList.remove('is-visible');
+    ov.setAttribute('aria-hidden', 'true');
+  }
   pokerHud.setActive(false);
   slotsHud.setActive(false);
   blackjackHud.setActive(false);
   rouletteHud.setActive(false);
+  plinkoHud.setActive(false);
 };
 
 const handleModeChange = (mode: WorldMode) => {
@@ -187,6 +206,7 @@ const handleModeChange = (mode: WorldMode) => {
     mode === 'transition_to_slots' ||
     mode === 'transition_to_blackjack' ||
     mode === 'transition_to_roulette' ||
+    mode === 'transition_to_plinko' ||
     mode === 'transition_to_explore'
   ) {
     exploreHud.classList.remove('is-visible');
@@ -217,6 +237,12 @@ const handleModeChange = (mode: WorldMode) => {
     rouletteOverlay.classList.add('is-visible');
     rouletteOverlay.setAttribute('aria-hidden', 'false');
     rouletteHud.setActive(true);
+  } else if (mode === 'plinko') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    plinkoOverlay.classList.add('is-visible');
+    plinkoOverlay.setAttribute('aria-hidden', 'false');
+    plinkoHud.setActive(true);
   }
 };
 
@@ -232,6 +258,9 @@ const handleProximityChange = (zone: InteractZone) => {
     interactPrompt.hidden = false;
   } else if (zone === 'roulette') {
     interactLabel.textContent = 'Jugar a la Ruleta';
+    interactPrompt.hidden = false;
+  } else if (zone === 'plinko') {
+    interactLabel.textContent = 'Jugar a Plinko';
     interactPrompt.hidden = false;
   } else {
     interactPrompt.hidden = true;
@@ -253,7 +282,25 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
   onRouletteSpotHover: (spot) => {
     rouletteHud.handleSpotHover(spot);
   },
+  onPlinkoDropClick: (dropXNorm) => {
+    plinkoHud.triggerDrop(dropXNorm);
+  },
+  onPlinkoFrame: (dt) => {
+    if (!plinkoEngine.hasActiveBalls()) return;
+    const stepOut = plinkoEngine.step(dt);
+    casinoWorld.syncPlinkoStep(
+      plinkoEngine.getActiveBalls(),
+      stepOut.pegHits,
+      stepOut.landings
+    );
+    if (stepOut.landings.length > 0) {
+      plinkoHud.handleLandings(stepOut.landings);
+    }
+  },
 });
+
+// Build initial 3D Plinko pyramid layout
+syncPlinkoLayout3D();
 
 // Decoupled subscription: sync shared bankroll & 3D poker table
 pokerEngine.subscribe((state, event) => {
