@@ -57,7 +57,7 @@ export class CasinoWorld {
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(56, width / height, 0.1, 90);
+    this.camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 90);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -136,6 +136,7 @@ export class CasinoWorld {
     // Hide our 3D body so we sit cleanly in first-person eye view
     this.player.setVisible(false);
     this.lounge.beaconRing.visible = false;
+    this.lounge.pokerTable.setPlayerSeated(true);
 
     this.callbacks.onModeChange(this.mode);
   }
@@ -145,6 +146,7 @@ export class CasinoWorld {
     this.sound.playFootstep();
 
     this.mode = 'transition_to_explore';
+    this.lounge.pokerTable.setPlayerSeated(false);
     this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
     this.player.cameraYaw = 0;
     this.player.cameraPitch = 0.34;

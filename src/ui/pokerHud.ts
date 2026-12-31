@@ -1,8 +1,7 @@
 import { SoundEngine } from '../audio/soundEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
-import { GameEvent, GameState, Player } from '../poker/types';
-import { renderCard } from './cards';
-import { renderPenguinAvatar } from './penguins';
+import { GameState, Player } from '../poker/types';
+import { SeatScreenAnchor } from '../world3d/pokerTable3D';
 
 const FISH_CHIP_SVG = `
   <svg class="fish-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -14,29 +13,34 @@ const FISH_CHIP_SVG = `
   </svg>
 `;
 
-export interface TableViewOptions {
+export interface PokerHudOptions {
   onStandUp?: () => void;
   onSoundToggle?: () => void;
 }
 
-export class TableView {
-  private root: HTMLElement;
-  private engine: PokerEngine;
-  private sound: SoundEngine;
-  private options: TableViewOptions;
+/**
+ * Minimalist diegetic HUD floating cleanly over the 3D first-person poker table.
+ * Renders zero 2D table/cards — only floating rival nameplates tracked to 3D penguins,
+ * a discreet top pot/status bar, and bottom betting controls.
+ */
+export class PokerHud {
+  private readonly root: HTMLElement;
+  private readonly engine: PokerEngine;
+  private readonly sound: SoundEngine;
+  private readonly options: PokerHudOptions;
+
   private botTimer: number | null = null;
   private runoutTimer: number | null = null;
   private raiseValue = 0;
   private showRulesModal = false;
-  private lastCommunityCount = 0;
-  private lastHandNumber = 0;
   private active = false;
+  private lastAnchors: SeatScreenAnchor[] = [];
 
   constructor(
     root: HTMLElement,
     engine: PokerEngine,
     sound: SoundEngine,
-    options: TableViewOptions = {}
+    options: PokerHudOptions = {}
   ) {
     this.root = root;
     this.engine = engine;
@@ -44,8 +48,8 @@ export class TableView {
     this.options = options;
 
     this.engine.subscribe((state, event) => {
-      if (this.active) {
-        this.handleEngineEvent(state, event);
+      if (this.active && event?.type === 'rebuy') {
+        this.sound.playChipBet();
       }
       this.render(state);
       if (this.active) {
@@ -75,6 +79,23 @@ export class TableView {
 
   public refresh(): void {
     this.render(this.engine.getState());
+  }
+
+  /** Updates projected 2D coordinates of rival nameplates at 60 FPS without DOM rebuilds */
+  public updateSeatAnchors(anchors: SeatScreenAnchor[]): void {
+    this.lastAnchors = anchors;
+    for (const a of anchors) {
+      const el = this.root.querySelector<HTMLElement>(`.rival-tag[data-seat="${a.seatIndex}"]`);
+      if (!el) continue;
+      if (!a.visible) {
+        el.style.opacity = '0';
+        continue;
+      }
+      const clampedX = Math.max(84, Math.min(window.innerWidth - 84, a.x));
+      const clampedY = Math.max(122, Math.min(window.innerHeight - 160, a.y));
+      el.style.transform = `translate3d(${clampedX}px, ${clampedY}px, 0) translate(-50%, -100%)`;
+      el.style.opacity = '';
+    }
   }
 
   private bindGlobalShortcuts(): void {
@@ -118,54 +139,12 @@ export class TableView {
         else if (constraints.canCall) this.engine.applyAction({ type: 'call' });
       } else if (key === 'r' && constraints.canRaise) {
         this.sound.unlock();
-        this.engine.applyAction({ type: 'raise', amount: this.raiseValue || constraints.minRaiseTo });
+        this.engine.applyAction({
+          type: 'raise',
+          amount: this.raiseValue || constraints.minRaiseTo,
+        });
       }
     });
-  }
-
-  private handleEngineEvent(state: GameState, event?: GameEvent): void {
-    if (!event) return;
-    switch (event.type) {
-      case 'deal_cards':
-        this.sound.playCardDeal(0);
-        this.sound.playCardDeal(0.08);
-        this.sound.playCardDeal(0.16);
-        break;
-      case 'chip_bet':
-        this.sound.playChipBet();
-        break;
-      case 'check':
-        this.sound.playCheck();
-        break;
-      case 'fold':
-        this.sound.playFold();
-        break;
-      case 'community_cards':
-        if (event.detail === 'flop') {
-          this.sound.playCardDeal(0);
-          this.sound.playCardDeal(0.09);
-          this.sound.playCardDeal(0.18);
-        } else {
-          this.sound.playCardDeal(0);
-        }
-        break;
-      case 'showdown':
-        this.sound.playShowdown();
-        if (state.players[0].wonAmount > 0) {
-          setTimeout(() => this.sound.playWin(), 220);
-        }
-        break;
-      case 'win':
-        if (event.playerId === 'human') {
-          this.sound.playWin();
-        } else {
-          this.sound.playChipBet();
-        }
-        break;
-      case 'rebuy':
-        this.sound.playChipBet();
-        break;
-    }
   }
 
   private clearTimers(): void {
@@ -196,7 +175,7 @@ export class TableView {
 
     const active = state.players[state.activePlayerIndex];
     if (active && !active.isHuman) {
-      const delay = 650 + Math.floor(Math.random() * 600);
+      const delay = 720 + Math.floor(Math.random() * 580);
       this.botTimer = window.setTimeout(() => {
         const decision = this.engine.computeBotDecision();
         if (decision) {
@@ -226,107 +205,69 @@ export class TableView {
     this.engine.startNewHand();
   }
 
-  private renderSeat(player: Player, state: GameState): string {
+  private renderRivalTag(player: Player, state: GameState): string {
+    if (player.isHuman || player.eliminated) return '';
+
     const isActive = state.activePlayerIndex === player.seatIndex && state.street !== 'showdown';
     const isDealer = state.dealerIndex === player.seatIndex;
     const isWinner = state.street === 'showdown' && player.wonAmount > 0;
-    const showFaceUp =
-      player.isHuman ||
-      (state.street === 'showdown' && !player.folded && state.winners.some((w) => w.handName !== 'Por retiro'));
 
     const classes = [
-      'seat',
-      `seat-${player.seatIndex}`,
-      player.isHuman ? 'seat-human' : 'seat-bot',
+      'rival-tag',
       isActive ? 'is-active' : '',
       player.folded ? 'is-folded' : '',
-      player.eliminated ? 'is-eliminated' : '',
       isWinner ? 'is-winner' : '',
     ]
       .filter(Boolean)
       .join(' ');
 
-    const cardSize = player.isHuman ? 'lg' : 'sm';
-    const dealAnim = state.handNumber !== this.lastHandNumber;
-
-    const cardsHtml =
-      player.holeCards.length > 0
-        ? `<div class="seat-cards">
-            ${player.holeCards
-              .map((card, i) => {
-                const isWinningCard =
-                  state.street === 'showdown' &&
-                  state.winningCardIds.includes(card.id) &&
-                  isWinner;
-                const dimmed =
-                  player.folded ||
-                  (state.street === 'showdown' &&
-                    state.winningCardIds.length > 0 &&
-                    !isWinningCard &&
-                    isWinner);
-                return renderCard(card, {
-                  faceDown: !showFaceUp,
-                  size: cardSize,
-                  highlight: isWinningCard,
-                  dimmed,
-                  dealDelayMs: dealAnim ? i * 90 + player.seatIndex * 45 : 0,
-                });
-              })
-              .join('')}
-          </div>`
-        : '';
-
-    const betPill =
-      player.currentBet > 0
-        ? `<div class="seat-bet-pill">${FISH_CHIP_SVG}<span>${player.currentBet}</span></div>`
-        : '';
-
-    const actionBadge = player.lastAction
-      ? `<div class="action-badge ${player.folded ? 'badge-fold' : player.allIn ? 'badge-allin' : ''}">${player.lastAction}</div>`
+    const dealerDot = isDealer ? `<span class="tag-dealer" title="Dealer">D</span>` : '';
+    const winTag = isWinner ? `<span class="tag-win">+${player.wonAmount}</span>` : '';
+    const actionText =
+      state.street === 'showdown' && !player.folded && player.evaluatedHand
+        ? player.evaluatedHand.name
+        : player.lastAction;
+    const actionPill = actionText
+      ? `<div class="tag-action ${player.folded ? 'is-fold' : player.allIn ? 'is-allin' : ''}">${actionText}</div>`
       : '';
-
-    const winBadge = isWinner ? `<div class="win-pill">+${player.wonAmount}</div>` : '';
-
-    const dealerButton = isDealer
-      ? `<div class="dealer-puck" title="Repartidor (Dealer)">D</div>`
-      : '';
-
-    const handLabel =
-      (player.isHuman || state.street === 'showdown') &&
-      !player.folded &&
-      player.evaluatedHand
-        ? `<div class="hand-rank-tag">${player.evaluatedHand.name}</div>`
-        : '';
 
     return `
       <div class="${classes}" data-seat="${player.seatIndex}">
-        ${betPill}
-        <div class="seat-card-wrap">
-          ${cardsHtml}
-          ${handLabel}
+        <div class="tag-header">
+          <span class="tag-name">${player.name}</span>
+          ${dealerDot}
+          ${winTag}
         </div>
-        <div class="seat-pod">
-          <div class="avatar-ring">
-            ${renderPenguinAvatar(player.accessory, player.expression, player.accentColor)}
-            ${dealerButton}
-            ${winBadge}
-          </div>
-          <div class="seat-info">
-            <div class="seat-name">${player.name}</div>
-            <div class="seat-chips">
-              ${FISH_CHIP_SVG}
-              <span>${player.eliminated ? 'Eliminado' : player.chips.toLocaleString('es-ES')}</span>
-            </div>
-          </div>
-          ${actionBadge}
+        <div class="tag-chips">
+          ${FISH_CHIP_SVG}
+          <span>${player.chips.toLocaleString('es-ES')}</span>
         </div>
+        ${actionPill}
       </div>
     `;
   }
 
   private renderBettingDock(state: GameState): string {
+    const human = state.players[0];
+    const handHint =
+      !human.folded && human.evaluatedHand
+        ? `<span class="self-hand-pill">${human.evaluatedHand.name}</span>`
+        : '';
+    const dealerSelf =
+      state.dealerIndex === 0 ? `<span class="tag-dealer" title="Dealer">D</span>` : '';
+
+    const selfSummary = `
+      <div class="self-summary-pill">
+        <span class="self-label">Tú</span>
+        ${dealerSelf}
+        <span class="self-chips">${FISH_CHIP_SVG} ${human.chips.toLocaleString('es-ES')}</span>
+        ${handHint}
+      </div>
+    `;
+
     if (state.street === 'idle') {
       return `
+        ${selfSummary}
         <div class="dock-inner dock-center">
           <button class="btn btn-gold btn-lg" data-action="start-hand">Repartir Cartas</button>
         </div>
@@ -336,10 +277,11 @@ export class TableView {
     if (state.street === 'showdown') {
       if (this.engine.isHumanBusted()) {
         return `
+          ${selfSummary}
           <div class="dock-inner dock-center">
             <div class="dock-message">Te quedaste sin peces dorados</div>
             <button class="btn btn-gold btn-lg" data-action="next-hand">
-              ${FISH_CHIP_SVG} Recargar +${STARTING_CHIPS.toLocaleString('es-ES')} y Seguir
+              ${FISH_CHIP_SVG} Recargar +${STARTING_CHIPS.toLocaleString('es-ES')}
             </button>
           </div>
         `;
@@ -347,14 +289,16 @@ export class TableView {
 
       if (this.engine.isTableClearedByHuman()) {
         return `
+          ${selfSummary}
           <div class="dock-inner dock-center">
-            <div class="dock-message dock-victory">¡Campeón del Iceberg Lounge! Has vencido a toda la mesa.</div>
+            <div class="dock-message dock-victory">¡Campeón del Iceberg Lounge!</div>
             <button class="btn btn-gold btn-lg" data-action="next-hand">Invitar Nueva Mesa</button>
           </div>
         `;
       }
 
       return `
+        ${selfSummary}
         <div class="dock-inner dock-center">
           <div class="dock-message">${state.statusMessage}</div>
           <button class="btn btn-gold btn-lg" data-action="next-hand">Siguiente Mano</button>
@@ -370,6 +314,7 @@ export class TableView {
         ? `Turno de ${active.name}...`
         : state.statusMessage;
       return `
+        ${selfSummary}
         <div class="dock-inner dock-center">
           <div class="dock-waiting">
             <span class="pulse-dot"></span>
@@ -380,7 +325,7 @@ export class TableView {
     }
 
     const c = this.engine.getActionConstraints();
-    if (!c) return '';
+    if (!c) return selfSummary;
 
     const currentRaise = Math.max(c.minRaiseTo, Math.min(c.maxRaiseTo, this.raiseValue || c.minRaiseTo));
     this.raiseValue = currentRaise;
@@ -431,6 +376,7 @@ export class TableView {
       : '';
 
     return `
+      ${selfSummary}
       <div class="dock-inner dock-controls">
         <button class="btn btn-fold" data-action="fold" title="Atajo: F">Retirarse</button>
         ${
@@ -453,7 +399,7 @@ export class TableView {
             <button class="icon-btn" data-action="close-rules" aria-label="Cerrar">✕</button>
           </div>
           <div class="modal-body">
-            <p>Compite contra 4 pingüinos de élite con personalidad propia. Recibes <strong>2 cartas privadas</strong> y se revelan <strong>5 cartas comunitarias</strong> (Flop, Turn y River) para formar la mejor mano de 5 cartas.</p>
+            <p>Observa tus <strong>2 cartas privadas en 3D</strong> frente a ti y combínalas con las <strong>5 comunitarias</strong> del centro de la mesa. Mueve el ratón ligeramente para mirar a tus rivales.</p>
             <div class="hand-ladder">
               <div><strong>1. Escalera Real</strong> — A K Q J 10 del mismo palo</div>
               <div><strong>2. Escalera de Color</strong> — 5 consecutivas del mismo palo</div>
@@ -476,50 +422,35 @@ export class TableView {
   public render(state: GameState): void {
     const totalPot = this.engine.getTotalPot();
     const isMuted = this.sound.isMuted();
-    const newCommunityStart = this.lastCommunityCount;
-
-    const communitySlots = Array.from({ length: 5 }, (_, idx) => {
-      const card = state.communityCards[idx];
-      if (!card) {
-        return `<div class="community-slot-empty"></div>`;
-      }
-      const isWinning =
-        state.street === 'showdown' && state.winningCardIds.includes(card.id);
-      const dimmed =
-        state.street === 'showdown' &&
-        state.winningCardIds.length > 0 &&
-        !isWinning;
-      const isNewlyDealt = idx >= newCommunityStart;
-      return renderCard(card, {
-        size: 'md',
-        highlight: isWinning,
-        dimmed,
-        dealDelayMs: isNewlyDealt ? (idx - newCommunityStart) * 110 : 0,
-      });
-    }).join('');
-
     const hasActiveAllIn = state.players.some((p) => !p.folded && !p.eliminated && p.allIn);
+
     const sidePotsHtml =
       state.pots.length > 1 && (hasActiveAllIn || state.street === 'showdown')
         ? `<div class="side-pots">
             ${state.pots
               .map(
                 (p, i) =>
-                  `<span class="side-pot-pill">${i === 0 ? 'Principal' : `Secundario ${i}`}: ${p.amount}</span>`
+                  `<span class="side-pot-pill">${i === 0 ? 'Principal' : `Sec. ${i}`}: ${p.amount}</span>`
               )
               .join('')}
           </div>`
         : '';
 
     this.root.innerHTML = `
-      <div class="lounge-shell poker-hud-shell">
-        <header class="top-hud">
-          <div class="brand-pill">
-            <span class="brand-crest">❄</span>
-            <div class="brand-text">
-              <span class="brand-title">MESA VIP · TEXAS HOLD'EM</span>
-              <span class="brand-sub">Mano #${state.handNumber || 1} · Ciegas ${state.smallBlind}/${state.bigBlind}</span>
+      <div class="fp-poker-hud">
+        <div class="rival-tags-layer">
+          ${state.players.map((p) => this.renderRivalTag(p, state)).join('')}
+        </div>
+
+        <header class="top-hud fp-top-hud">
+          <div class="fp-pot-cluster">
+            <div class="pot-banner">
+              ${FISH_CHIP_SVG}
+              <span class="pot-label">Bote</span>
+              <span class="pot-amount">${totalPot.toLocaleString('es-ES')}</span>
             </div>
+            <div class="table-status-pill">${state.statusMessage}</div>
+            ${sidePotsHtml}
           </div>
 
           <div class="hud-actions">
@@ -534,38 +465,13 @@ export class TableView {
             <button class="icon-btn" data-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
               ${isMuted ? '🔇' : '🔊'}
             </button>
-            <button class="icon-btn" data-action="open-rules" title="Jerarquía de manos y reglas" aria-label="Reglas">
+            <button class="icon-btn" data-action="open-rules" title="Reglas y jerarquía" aria-label="Reglas">
               ?
             </button>
           </div>
         </header>
 
-        <main class="table-stage">
-          <div class="poker-table poker-table-3d-overlay">
-            <div class="table-rim table-rim-glass">
-              <div class="table-felt table-felt-glass">
-                <div class="board-center">
-                  <div class="pot-banner">
-                    ${FISH_CHIP_SVG}
-                    <span class="pot-label">Bote</span>
-                    <span class="pot-amount">${totalPot.toLocaleString('es-ES')}</span>
-                  </div>
-                  ${sidePotsHtml}
-                  <div class="community-cards">
-                    ${communitySlots}
-                  </div>
-                  <div class="table-status-pill">${state.statusMessage}</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="seats-layer">
-              ${state.players.map((p) => this.renderSeat(p, state)).join('')}
-            </div>
-          </div>
-        </main>
-
-        <footer class="betting-dock">
+        <footer class="betting-dock fp-betting-dock">
           ${this.renderBettingDock(state)}
         </footer>
 
@@ -573,8 +479,10 @@ export class TableView {
       </div>
     `;
 
-    this.lastCommunityCount = state.communityCards.length;
-    this.lastHandNumber = state.handNumber;
+    if (this.lastAnchors.length > 0) {
+      this.updateSeatAnchors(this.lastAnchors);
+    }
+
     this.bindDomEvents();
   }
 

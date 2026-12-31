@@ -575,9 +575,9 @@ export function buildIcebergLounge(
     pokerTableCenter: tableCenter,
     pokerInteractRadius: 5.3,
     pokerSeatPos,
-    // True first-person eye position of our seated penguin looking across cards & rivals
-    pokerCameraPos: new THREE.Vector3(0, 2.02, 2.86),
-    pokerCameraLookAt: new THREE.Vector3(0, 1.12, -0.52),
+    // True first-person eye position of our seated penguin framing all 4 rivals & our cards
+    pokerCameraPos: new THREE.Vector3(0, 2.22, 3.42),
+    pokerCameraLookAt: new THREE.Vector3(0, 1.16, -0.62),
     beaconRing,
   };
 }

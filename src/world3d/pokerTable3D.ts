@@ -75,8 +75,9 @@ export class PokerTable3D {
   private lastShowdownHand = 0;
 
   private readonly potCenterPos = new THREE.Vector3(0, FELT_Y, 0.42);
-  private readonly deckOriginPos = new THREE.Vector3(-0.95, FELT_Y + 0.08, -0.58);
+  private readonly deckOriginPos = new THREE.Vector3(-1.58, FELT_Y + 0.08, -0.76);
   private readonly tempVec = new THREE.Vector3();
+  private playerSeated = false;
 
   constructor(audio: PokerTable3DAudioHooks = {}) {
     this.audio = audio;
@@ -86,71 +87,71 @@ export class PokerTable3D {
       // Seat 0: Human player (South, right in front of first-person camera)
       {
         seatIndex: 0,
-        chairPos: new THREE.Vector3(0, 0, 2.75),
-        chipPos: new THREE.Vector3(0.96, FELT_Y, 1.46),
+        chairPos: new THREE.Vector3(0, 0, 2.85),
+        chipPos: new THREE.Vector3(1.02, FELT_Y, 1.56),
         cardPositions: [
-          new THREE.Vector3(-0.22, 1.24, 1.66),
-          new THREE.Vector3(0.22, 1.24, 1.66),
+          new THREE.Vector3(-0.22, 1.32, 2.02),
+          new THREE.Vector3(0.22, 1.32, 2.02),
         ],
-        cardFaceDownEuler: new THREE.Euler(0.92, 0, 0),
+        cardFaceDownEuler: new THREE.Euler(Math.PI, 0, 0),
         // Tilted toward the player's first-person eyes (+Z)
-        cardFaceUpEuler: new THREE.Euler(0.92, 0, 0),
-        dealerPuckPos: new THREE.Vector3(-0.78, FELT_Y + 0.016, 1.38),
+        cardFaceUpEuler: new THREE.Euler(0.95, 0, 0),
+        dealerPuckPos: new THREE.Vector3(-0.82, FELT_Y + 0.016, 1.48),
       },
-      // Seat 1: Sir Reginald (West / Left)
+      // Seat 1: Sir Reginald (West-Northwest, clearly visible in first-person FOV)
       {
         seatIndex: 1,
-        chairPos: new THREE.Vector3(-3.32, 0, 0.25),
-        chipPos: new THREE.Vector3(-1.95, FELT_Y, 0.62),
+        chairPos: new THREE.Vector3(-2.95, 0, -0.72),
+        chipPos: new THREE.Vector3(-1.92, FELT_Y, -0.22),
         cardPositions: [
-          new THREE.Vector3(-2.08, FELT_Y + 0.006, 0.08),
-          new THREE.Vector3(-2.08, FELT_Y + 0.006, -0.34),
+          new THREE.Vector3(-1.98, FELT_Y + 0.006, -0.68),
+          new THREE.Vector3(-1.72, FELT_Y + 0.006, -0.96),
         ],
-        cardFaceDownEuler: new THREE.Euler(Math.PI, Math.PI / 2, 0),
-        cardFaceUpEuler: new THREE.Euler(0, Math.PI / 2, 0),
-        dealerPuckPos: new THREE.Vector3(-1.68, FELT_Y + 0.016, 0.92),
+        cardFaceDownEuler: new THREE.Euler(Math.PI, Math.PI / 3, 0),
+        cardFaceUpEuler: new THREE.Euler(0, Math.PI / 3, 0),
+        dealerPuckPos: new THREE.Vector3(-1.68, FELT_Y + 0.016, 0.25),
         accessory: 'tophat',
       },
       // Seat 2: Lady Frost (North-West / Top-Left)
       {
         seatIndex: 2,
-        chairPos: new THREE.Vector3(-1.45, 0, -2.55),
-        chipPos: new THREE.Vector3(-1.35, FELT_Y, -1.28),
+        chairPos: new THREE.Vector3(-1.32, 0, -2.55),
+        chipPos: new THREE.Vector3(-1.18, FELT_Y, -1.32),
         cardPositions: [
-          new THREE.Vector3(-0.88, FELT_Y + 0.006, -1.36),
-          new THREE.Vector3(-0.46, FELT_Y + 0.006, -1.36),
+          new THREE.Vector3(-0.76, FELT_Y + 0.006, -1.38),
+          new THREE.Vector3(-0.34, FELT_Y + 0.006, -1.38),
         ],
         cardFaceDownEuler: new THREE.Euler(Math.PI, 0, 0),
         cardFaceUpEuler: new THREE.Euler(0, 0, 0),
-        dealerPuckPos: new THREE.Vector3(-1.65, FELT_Y + 0.016, -0.95),
+        dealerPuckPos: new THREE.Vector3(-1.45, FELT_Y + 0.016, -0.98),
         accessory: 'monocle',
       },
       // Seat 3: Chill Bill (North-East / Top-Right)
       {
         seatIndex: 3,
-        chairPos: new THREE.Vector3(1.45, 0, -2.55),
-        chipPos: new THREE.Vector3(1.35, FELT_Y, -1.28),
+        chairPos: new THREE.Vector3(1.32, 0, -2.55),
+        chipPos: new THREE.Vector3(1.18, FELT_Y, -1.32),
         cardPositions: [
-          new THREE.Vector3(0.46, FELT_Y + 0.006, -1.36),
-          new THREE.Vector3(0.88, FELT_Y + 0.006, -1.36),
+          new THREE.Vector3(0.34, FELT_Y + 0.006, -1.38),
+          new THREE.Vector3(0.76, FELT_Y + 0.006, -1.38),
         ],
         cardFaceDownEuler: new THREE.Euler(Math.PI, 0, 0),
         cardFaceUpEuler: new THREE.Euler(0, 0, 0),
-        dealerPuckPos: new THREE.Vector3(1.65, FELT_Y + 0.016, -0.95),
+        dealerPuckPos: new THREE.Vector3(1.45, FELT_Y + 0.016, -0.98),
         accessory: 'sunglasses',
       },
-      // Seat 4: Capitán Krill (East / Right)
+      // Seat 4: Capitán Krill (East-Northeast, clearly visible in first-person FOV)
       {
         seatIndex: 4,
-        chairPos: new THREE.Vector3(3.32, 0, 0.25),
-        chipPos: new THREE.Vector3(1.95, FELT_Y, 0.62),
+        chairPos: new THREE.Vector3(2.95, 0, -0.72),
+        chipPos: new THREE.Vector3(1.92, FELT_Y, -0.22),
         cardPositions: [
-          new THREE.Vector3(2.08, FELT_Y + 0.006, -0.34),
-          new THREE.Vector3(2.08, FELT_Y + 0.006, 0.08),
+          new THREE.Vector3(1.72, FELT_Y + 0.006, -0.96),
+          new THREE.Vector3(1.98, FELT_Y + 0.006, -0.68),
         ],
-        cardFaceDownEuler: new THREE.Euler(Math.PI, -Math.PI / 2, 0),
-        cardFaceUpEuler: new THREE.Euler(0, -Math.PI / 2, 0),
-        dealerPuckPos: new THREE.Vector3(1.68, FELT_Y + 0.016, 0.92),
+        cardFaceDownEuler: new THREE.Euler(Math.PI, -Math.PI / 3, 0),
+        cardFaceUpEuler: new THREE.Euler(0, -Math.PI / 3, 0),
+        dealerPuckPos: new THREE.Vector3(1.68, FELT_Y + 0.016, 0.25),
         accessory: 'bowtie',
       },
     ];
@@ -294,6 +295,29 @@ export class PokerTable3D {
       .map((s) => ({ kind: 'circle', x: s.chairPos.x, z: s.chairPos.z, radius: 0.75 }));
   }
 
+  /** Lays player's private hole cards flat face-down when standing up, tilts them back when seated */
+  public setPlayerSeated(seated: boolean): void {
+    this.playerSeated = seated;
+    const seat0 = this.seats[0];
+    for (let r = 0; r < 2; r++) {
+      const cm = this.holeCardMeshes.get(`human-${r}`);
+      if (!cm) continue;
+      if (seated) {
+        cm.animateTo(
+          seat0.cardPositions[r].clone(),
+          new THREE.Euler(0.95, 0, r === 0 ? 0.07 : -0.07),
+          { duration: 0.35, arcHeight: 0.08 }
+        );
+      } else {
+        const flatPos = new THREE.Vector3(r === 0 ? -0.22 : 0.22, FELT_Y + 0.008, 1.48);
+        cm.animateTo(flatPos, new THREE.Euler(Math.PI, 0, r === 0 ? 0.06 : -0.06), {
+          duration: 0.32,
+          arcHeight: 0.06,
+        });
+      }
+    }
+  }
+
   private clearAllCards(): void {
     for (const cm of this.holeCardMeshes.values()) {
       this.group.remove(cm.mesh);
@@ -367,9 +391,13 @@ export class PokerTable3D {
           this.group.add(cm.mesh);
           this.holeCardMeshes.set(`${p.id}-${round}`, cm);
 
-          const targetPos = seat.cardPositions[round].clone();
+          const targetPos = p.isHuman && !this.playerSeated
+            ? new THREE.Vector3(round === 0 ? -0.22 : 0.22, FELT_Y + 0.008, 1.48)
+            : seat.cardPositions[round].clone();
           const targetEuler = p.isHuman
-            ? new THREE.Euler(0.92, 0, round === 0 ? 0.07 : -0.07)
+            ? this.playerSeated
+              ? new THREE.Euler(0.95, 0, round === 0 ? 0.07 : -0.07)
+              : new THREE.Euler(Math.PI, 0, round === 0 ? 0.06 : -0.06)
             : seat.cardFaceDownEuler.clone();
 
           cm.animateTo(targetPos, targetEuler, {

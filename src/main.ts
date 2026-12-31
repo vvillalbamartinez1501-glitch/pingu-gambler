@@ -1,7 +1,7 @@
 import './style.css';
 import { SoundEngine } from './audio/soundEngine';
 import { PokerEngine } from './poker/engine';
-import { TableView } from './ui/tableView';
+import { PokerHud } from './ui/pokerHud';
 import { CasinoWorld } from './world3d/casinoWorld';
 import { WorldMode } from './world3d/types';
 
@@ -79,11 +79,7 @@ const syncExploreHud = () => {
   exploreMuteBtn.textContent = sound.isMuted() ? '🔇' : '🔊';
 };
 
-engine.subscribe(() => {
-  syncExploreHud();
-});
-
-// Unlock Web Audio on first user interaction (click or keydown)
+// Unlock Web Audio on first user interaction
 const unlockAudioOnce = () => {
   sound.unlock();
 };
@@ -92,7 +88,7 @@ window.addEventListener('keydown', unlockAudioOnce, { once: true });
 
 let casinoWorld: CasinoWorld;
 
-const tableView = new TableView(pokerOverlay, engine, sound, {
+const pokerHud = new PokerHud(pokerOverlay, engine, sound, {
   onStandUp: () => {
     casinoWorld.standUpFromPokerTable();
   },
@@ -106,18 +102,19 @@ const handleModeChange = (mode: WorldMode) => {
     exploreHud.classList.add('is-visible');
     pokerOverlay.classList.remove('is-visible');
     pokerOverlay.setAttribute('aria-hidden', 'true');
-    tableView.setActive(false);
+    pokerHud.setActive(false);
     syncExploreHud();
   } else if (mode === 'transition_to_poker' || mode === 'transition_to_explore') {
     exploreHud.classList.remove('is-visible');
     pokerOverlay.classList.remove('is-visible');
     interactPrompt.hidden = true;
-    tableView.setActive(false);
+    pokerHud.setActive(false);
   } else if (mode === 'poker') {
     exploreHud.classList.remove('is-visible');
     pokerOverlay.classList.add('is-visible');
     pokerOverlay.setAttribute('aria-hidden', 'false');
-    tableView.setActive(true);
+    pokerHud.setActive(true);
+    casinoWorld.syncPokerState(engine.getState());
   }
 };
 
@@ -126,6 +123,15 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
   onProximityChange: (near) => {
     interactPrompt.hidden = !near;
   },
+  onSeatAnchorsUpdate: (anchors) => {
+    pokerHud.updateSeatAnchors(anchors);
+  },
+});
+
+// Decoupled subscription: forward PokerEngine state & events directly to the 3D table
+engine.subscribe((state, event) => {
+  syncExploreHud();
+  casinoWorld.syncPokerState(state, event);
 });
 
 interactPrompt.addEventListener('click', () => {
@@ -136,10 +142,10 @@ exploreMuteBtn.addEventListener('click', () => {
   sound.unlock();
   sound.toggleMute();
   syncExploreHud();
-  tableView.refresh();
+  pokerHud.refresh();
 });
 
-// Minimal virtual touch joystick (shown only on coarse/touch devices via CSS)
+// Minimal virtual touch joystick (visible only on coarse/touch devices via CSS)
 let joyActive = false;
 let joyCenterX = 0;
 let joyCenterY = 0;
