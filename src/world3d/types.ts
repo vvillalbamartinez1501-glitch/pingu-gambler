@@ -1,6 +1,8 @@
 import type * as THREE from 'three';
 import type { BlackjackTable3D } from './blackjackTable3D';
+import type { BoxesTable3D } from './boxesTable3D';
 import type { DiceTable3D } from './diceTable3D';
+import type { DolphinCrashBay3D } from './dolphinCrashBay3D';
 import type { FishRunTank3D } from './fishRunTank3D';
 import type { GolfDartsZone3D } from './golfDartsZone3D';
 import type { MinesTable3D } from './minesTable3D';
@@ -32,6 +34,10 @@ export type WorldMode =
   | 'mines'
   | 'transition_to_golfdarts'
   | 'golfdarts'
+  | 'transition_to_dolphin'
+  | 'dolphin'
+  | 'transition_to_boxes'
+  | 'boxes'
   | 'transition_to_explore';
 
 export type GameId =
@@ -44,7 +50,9 @@ export type GameId =
   | 'fishrun'
   | 'dice'
   | 'mines'
-  | 'golfdarts';
+  | 'golfdarts'
+  | 'dolphin'
+  | 'boxes';
 
 export type InteractZone = GameId | null;
 
@@ -95,7 +103,9 @@ export type EntityZone =
   | 'fishrun'
   | 'dice'
   | 'mines'
-  | 'golfdarts';
+  | 'golfdarts'
+  | 'dolphin'
+  | 'boxes';
 
 export interface AnimatedEntity {
   zone?: EntityZone;
@@ -167,4 +177,12 @@ export interface LoungeSceneData {
   golfDartsCenter: THREE.Vector3;
   golfDartsInteractRadius: number;
   golfDartsBeaconRing: THREE.Mesh;
+  dolphinCrashBay: DolphinCrashBay3D;
+  dolphinCenter: THREE.Vector3;
+  dolphinInteractRadius: number;
+  dolphinBeaconRing: THREE.Mesh;
+  boxesTable: BoxesTable3D;
+  boxesCenter: THREE.Vector3;
+  boxesInteractRadius: number;
+  boxesBeaconRing: THREE.Mesh;
 }

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
 import { BlackjackEvent, BlackjackState } from '../blackjack/blackjackEngine';
+import { BoxesState } from '../boxes/boxesEngine';
 import { DiceMetrics, DiceRollResult } from '../dice/diceEngine';
+import { DolphinCrashState } from '../dolphin/dolphinCrashEngine';
 import { FishRunRisk, PredatorSpecies } from '../fishrun/fishRunEngine';
 import { MinesEngineState } from '../mines/minesEngine';
 import {
@@ -16,6 +18,7 @@ import { PlacedBet, RouletteBetSpot, RouletteNpcSeat, RouletteSpinResult } from 
 import { ScratchTicket, ScratchTierId, ScratchWinTier } from '../scratch/scratchEngine';
 import { SpinOutcome } from '../slots/slotsEngine';
 import { buildIcebergLounge } from './loungeEnvironment';
+import { Boxes3DSyncEvent } from './boxesTable3D';
 import { disposeChibiPenguinResources } from './penguinChibiBuilder';
 import {
   EffectiveTier,
@@ -40,8 +43,10 @@ export interface CasinoWorldCallbacks {
   onRouletteSpotHover?: (spot: RouletteBetSpot | null) => void;
   onPlinkoDropClick?: (dropXNorm: number) => void;
   onPlinkoFrame?: (dt: number) => void;
+  onDolphinFrame?: (dt: number) => void;
   onScratchProgress?: (progress: number) => void;
   onMinesTileClick?: (tileIndex: number) => void;
+  onBoxesBoxClick?: (boxIndex: number) => void;
   onQualityChange?: (preset: QualityPreset, tier: EffectiveTier) => void;
 }
 
@@ -190,6 +195,18 @@ export class CasinoWorld {
         onDartThrow: () => this.sound.playDartThrow(),
         onDartImpact: (isHit) => this.sound.playDartImpact(isHit),
         onResultChord: (mult) => this.sound.playPrecisionResult(mult),
+      },
+      {
+        onBoxLevitate: () => this.sound.playBoxLevitate(),
+        onBoxOpen: () => this.sound.playBoxOpen(),
+        onPrizeReveal: (count, isCleared) => this.sound.playBoxPrizeDing(count, isCleared),
+        onTrapBust: () => this.sound.playBoxTrapBust(),
+        onCashOut: (mult) => this.sound.playBoxCashOut(mult),
+      },
+      {
+        onPulse: (mult) => this.sound.playDolphinPulse(mult),
+        onCashOut: (mult) => this.sound.playDolphinCashOut(mult),
+        onCrash: () => this.sound.playDolphinCrash(),
       }
     );
 
@@ -384,6 +401,12 @@ export class CasinoWorld {
     for (const c of this.lounge.golfDartsZone.getNpcChairWorldPositions()) {
       candidates.push({ game: 'golfdarts', gameLabel: 'Golf & Darts', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
     }
+    for (const c of this.lounge.dolphinCrashBay.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'dolphin', gameLabel: 'Dolphin Crash', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
+    }
+    for (const c of this.lounge.boxesTable.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'boxes', gameLabel: 'Glacial Boxes', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
+    }
 
     let best: WorldChairTarget | null = null;
     let bestDist = 2.65;
@@ -501,6 +524,10 @@ export class CasinoWorld {
       this.focusMinesTable();
     } else if (this.activeZone === 'golfdarts') {
       this.focusGolfDartsZone();
+    } else if (this.activeZone === 'boxes') {
+      this.focusBoxesTable();
+    } else if (this.activeZone === 'dolphin') {
+      this.focusDolphinCrashBay();
     }
   }
 
@@ -563,6 +590,96 @@ export class CasinoWorld {
 
   public setGolfDartsNpcOccupied(seatIndex: number, occupied: boolean): boolean {
     return this.lounge.golfDartsZone.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public syncDolphinVisual(state: DolphinCrashState): void {
+    this.lounge.dolphinCrashBay.syncState(
+      state.phase,
+      state.multiplier,
+      state.rawMultiplier,
+      state.cashedOut
+    );
+  }
+
+  public triggerDolphinCashOut(multiplier: number): void {
+    this.lounge.dolphinCrashBay.triggerCashOutVisual(multiplier);
+  }
+
+  public triggerDolphinCrash(crashPoint: number): void {
+    this.lounge.dolphinCrashBay.triggerCrashVisual(crashPoint);
+  }
+
+  public getDolphinNpcSeats() {
+    return this.lounge.dolphinCrashBay.getNpcSeats();
+  }
+
+  public setDolphinNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    return this.lounge.dolphinCrashBay.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public focusDolphinCrashBay(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'dolphin';
+    this.mode = 'transition_to_dolphin';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.dolphinCrashBay.getCameraWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.85;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.dolphinBeaconRing.visible = false;
+    this.lounge.dolphinCrashBay.setFocused(true);
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
+  public syncBoxesState(state: BoxesState, event?: Boxes3DSyncEvent): void {
+    this.lounge.boxesTable.syncState(state, event);
+  }
+
+  public getBoxesNpcSeats() {
+    return this.lounge.boxesTable.getNpcSeats();
+  }
+
+  public setBoxesNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    return this.lounge.boxesTable.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public focusBoxesTable(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'boxes';
+    this.mode = 'transition_to_boxes';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.boxesTable.getCameraWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.82;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.boxesBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
   }
 
   public focusGolfDartsZone(): void {
@@ -852,7 +969,11 @@ export class CasinoWorld {
       this.mode !== 'mines' &&
       this.mode !== 'transition_to_mines' &&
       this.mode !== 'golfdarts' &&
-      this.mode !== 'transition_to_golfdarts'
+      this.mode !== 'transition_to_golfdarts' &&
+      this.mode !== 'boxes' &&
+      this.mode !== 'transition_to_boxes' &&
+      this.mode !== 'dolphin' &&
+      this.mode !== 'transition_to_dolphin'
     ) {
       return;
     }
@@ -863,6 +984,8 @@ export class CasinoWorld {
     this.lounge.rouletteTable.setHoverInfo(null);
     this.lounge.scratchKiosk.clearPointer();
     this.lounge.minesTable.setHoveredTile(null);
+    this.lounge.boxesTable.setHoveredBox(null);
+    this.lounge.dolphinCrashBay.setFocused(false);
     this.scratchDragging = false;
     this.scratchPointerId = null;
     this.renderer.domElement.style.cursor = '';
@@ -920,6 +1043,18 @@ export class CasinoWorld {
       this.player.cameraYaw = stand.yaw + Math.PI;
       this.player.cameraPitch = 0.32;
       this.lounge.golfDartsBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'boxes') {
+      const stand = this.lounge.boxesTable.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.32;
+      this.lounge.boxesBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'dolphin') {
+      const stand = this.lounge.dolphinCrashBay.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.32;
+      this.lounge.dolphinBeaconRing.visible = true;
     } else {
       this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
       this.player.cameraYaw = 0;
@@ -996,6 +1131,17 @@ export class CasinoWorld {
     return typeof idx === 'number' ? idx : null;
   }
 
+  private raycastBoxesBox(clientX: number, clientY: number): number | null {
+    const rect = this.canvasRect;
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.lounge.boxesTable.getBoxHitMeshes(), false);
+    if (hits.length === 0) return null;
+    const idx = hits[0].object.userData.boxIndex;
+    return typeof idx === 'number' ? idx : null;
+  }
+
   private handleCanvasPointerDown = (e: PointerEvent): void => {
     const isPrimary = e.pointerType === 'touch' || e.button === 0;
 
@@ -1042,6 +1188,14 @@ export class CasinoWorld {
       const tileIdx = this.raycastMinesTile(e.clientX, e.clientY);
       if (tileIdx !== null) {
         this.callbacks.onMinesTileClick?.(tileIdx);
+      }
+      return;
+    }
+
+    if (this.mode === 'boxes' && isPrimary) {
+      const boxIdx = this.raycastBoxesBox(e.clientX, e.clientY);
+      if (boxIdx !== null) {
+        this.callbacks.onBoxesBoxClick?.(boxIdx);
       }
     }
   };
@@ -1104,6 +1258,10 @@ export class CasinoWorld {
       const tileIdx = this.raycastMinesTile(e.clientX, e.clientY);
       this.lounge.minesTable.setHoveredTile(tileIdx);
       this.renderer.domElement.style.cursor = tileIdx !== null ? 'pointer' : 'default';
+    } else if (this.mode === 'boxes' && e.pointerType !== 'touch') {
+      const boxIdx = this.raycastBoxesBox(e.clientX, e.clientY);
+      this.lounge.boxesTable.setHoveredBox(boxIdx);
+      this.renderer.domElement.style.cursor = boxIdx !== null ? 'pointer' : 'default';
     }
   };
 
@@ -1193,6 +1351,8 @@ export class CasinoWorld {
 
     // Step Plinko physics smoothly whenever balls are active
     this.callbacks.onPlinkoFrame?.(dt);
+    // Step Dolphin Crash real-time engine with bounded deltaTime
+    this.callbacks.onDolphinFrame?.(dt);
 
     if (this.mode === 'explore') {
       this.player.update(
@@ -1214,6 +1374,8 @@ export class CasinoWorld {
       const distDice = this.player.position.distanceTo(this.lounge.diceCenter);
       const distMines = this.player.position.distanceTo(this.lounge.minesCenter);
       const distGolfDarts = this.player.position.distanceTo(this.lounge.golfDartsCenter);
+      const distBoxes = this.player.position.distanceTo(this.lounge.boxesCenter);
+      const distDolphin = this.player.position.distanceTo(this.lounge.dolphinCenter);
       let nextZone: InteractZone = null;
       if (distSlots <= this.lounge.slotsInteractRadius) {
         nextZone = 'slots';
@@ -1233,6 +1395,10 @@ export class CasinoWorld {
         nextZone = 'mines';
       } else if (distGolfDarts <= this.lounge.golfDartsInteractRadius) {
         nextZone = 'golfdarts';
+      } else if (distBoxes <= this.lounge.boxesInteractRadius) {
+        nextZone = 'boxes';
+      } else if (distDolphin <= this.lounge.dolphinInteractRadius) {
+        nextZone = 'dolphin';
       } else if (distPoker <= this.lounge.pokerInteractRadius) {
         nextZone = 'poker';
       }
@@ -1275,6 +1441,8 @@ export class CasinoWorld {
       this.mode === 'transition_to_dice' ||
       this.mode === 'transition_to_mines' ||
       this.mode === 'transition_to_golfdarts' ||
+      this.mode === 'transition_to_boxes' ||
+      this.mode === 'transition_to_dolphin' ||
       this.mode === 'transition_to_explore'
     ) {
       this.chairHighlightRing.visible = false;
@@ -1306,6 +1474,10 @@ export class CasinoWorld {
           this.mode = 'mines';
         } else if (this.mode === 'transition_to_golfdarts') {
           this.mode = 'golfdarts';
+        } else if (this.mode === 'transition_to_boxes') {
+          this.mode = 'boxes';
+        } else if (this.mode === 'transition_to_dolphin') {
+          this.mode = 'dolphin';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -1518,6 +1690,51 @@ export class CasinoWorld {
         this.golfDartsCamLook.x + rightX * this.smoothParallaxX * 0.18,
         this.golfDartsCamLook.y - this.smoothParallaxY * 0.08,
         this.golfDartsCamLook.z + rightZ * this.smoothParallaxX * 0.18
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'boxes') {
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const base = this.lounge.boxesTable.getCameraWorld();
+      const rotY = this.lounge.boxesTable.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+      this.lounge.boxesTable.getShakeOffset(this.shakeVec);
+
+      this.camera.position.set(
+        base.pos.x + rightX * this.smoothParallaxX * 0.11 + this.shakeVec.x,
+        base.pos.y - this.smoothParallaxY * 0.05 + Math.sin(elapsed * 0.72) * 0.008 + this.shakeVec.y,
+        base.pos.z + rightZ * this.smoothParallaxX * 0.11 + this.shakeVec.z
+      );
+      this.currentLook.set(
+        base.lookAt.x + rightX * this.smoothParallaxX * 0.16 + this.shakeVec.x * 0.5,
+        base.lookAt.y - this.smoothParallaxY * 0.07 + this.shakeVec.y * 0.5,
+        base.lookAt.z + rightZ * this.smoothParallaxX * 0.16 + this.shakeVec.z * 0.5
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'dolphin') {
+      // Panoramic view of Dolphin Crash bay with gentle mouse parallax & crash splash shake
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const base = this.lounge.dolphinCrashBay.getCameraWorld();
+      const rotY = this.lounge.dolphinCrashBay.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+      this.lounge.dolphinCrashBay.getCameraShakeOffset(this.shakeVec);
+
+      this.camera.position.set(
+        base.pos.x + rightX * this.smoothParallaxX * 0.14 + this.shakeVec.x,
+        base.pos.y - this.smoothParallaxY * 0.06 + Math.sin(elapsed * 0.8) * 0.01 + this.shakeVec.y,
+        base.pos.z + rightZ * this.smoothParallaxX * 0.14 + this.shakeVec.z
+      );
+      this.currentLook.set(
+        base.lookAt.x + rightX * this.smoothParallaxX * 0.22 + this.shakeVec.x * 0.5,
+        base.lookAt.y - this.smoothParallaxY * 0.09 + this.shakeVec.y * 0.5,
+        base.lookAt.z + rightZ * this.smoothParallaxX * 0.22 + this.shakeVec.z * 0.5
       );
       this.camera.lookAt(this.currentLook);
     }

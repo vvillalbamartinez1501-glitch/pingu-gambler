@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
 import { Boxes3DAudioHooks, BoxesTable3D } from './boxesTable3D';
 import { Dice3DAudioHooks, DiceTable3D } from './diceTable3D';
+import { DolphinCrash3DAudioHooks, DolphinCrashBay3D } from './dolphinCrashBay3D';
 import { FishRun3DAudioHooks, FishRunTank3D } from './fishRunTank3D';
 import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
 import { GolfDarts3DAudioHooks, GolfDartsZone3D } from './golfDartsZone3D';
@@ -89,7 +90,8 @@ export function buildIcebergLounge(
   diceAudioHooks: Dice3DAudioHooks = {},
   minesAudioHooks: MinesTableAudioHooks = {},
   golfDartsAudioHooks: GolfDarts3DAudioHooks = {},
-  boxesAudioHooks: Boxes3DAudioHooks = {}
+  boxesAudioHooks: Boxes3DAudioHooks = {},
+  dolphinAudioHooks: DolphinCrash3DAudioHooks = {}
 ): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
@@ -842,6 +844,35 @@ export function buildIcebergLounge(
     },
   });
 
+  // ===== 8j. Dolphin Crash 3D Panoramic Aquatic Bay (East-South-East) =====
+  const dolphinCenter = new THREE.Vector3(11.4, 0, 2.6);
+  const dolphinCrashBay = new DolphinCrashBay3D(dolphinAudioHooks);
+  dolphinCrashBay.group.position.copy(dolphinCenter);
+  dolphinCrashBay.group.rotation.y = -Math.PI * 0.6;
+  scene.add(dolphinCrashBay.group);
+  colliders.push({ kind: 'circle', x: dolphinCenter.x, z: dolphinCenter.z, radius: 2.35 });
+
+  const dcStandWorld = dolphinCrashBay.getStandPosWorld().pos;
+  const dolphinBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  dolphinBeaconRing.rotation.x = -Math.PI / 2;
+  dolphinBeaconRing.position.set(dcStandWorld.x, 0.02, dcStandWorld.z);
+  scene.add(dolphinBeaconRing);
+
+  animatedEntities.push({
+    zone: 'dolphin',
+    update: (elapsed, dt) => {
+      dolphinCrashBay.update(elapsed, dt);
+    },
+  });
+
   // ===== 9. Roaming Ambient Penguin Guests & Beacon Pulse =====
   const guest1 = createPenguin3D('bowtie', { scale: 0.92 });
   scene.add(guest1.group);
@@ -862,6 +893,7 @@ export function buildIcebergLounge(
     { ring: minesBeaconRing, phase: 8.2 },
     { ring: golfDartsBeaconRing, phase: 9.0 },
     { ring: boxesBeaconRing, phase: 9.8 },
+    { ring: dolphinBeaconRing, phase: 10.6 },
   ];
 
   animatedEntities.push({
@@ -967,5 +999,9 @@ export function buildIcebergLounge(
     boxesCenter,
     boxesInteractRadius: 4.4,
     boxesBeaconRing,
+    dolphinCrashBay,
+    dolphinCenter,
+    dolphinInteractRadius: 4.7,
+    dolphinBeaconRing,
   };
 }

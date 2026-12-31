@@ -1,7 +1,9 @@
 import './style.css';
 import { SoundEngine } from './audio/soundEngine';
 import { BlackjackEngine } from './blackjack/blackjackEngine';
+import { BoxesEngine } from './boxes/boxesEngine';
 import { DiceEngine } from './dice/diceEngine';
+import { DolphinCrashEngine } from './dolphin/dolphinCrashEngine';
 import { FishRunEngine } from './fishrun/fishRunEngine';
 import { MinesEngine } from './mines/minesEngine';
 import { PlinkoEngine } from './plinko/plinkoEngine';
@@ -11,7 +13,9 @@ import { RouletteEngine } from './roulette/rouletteEngine';
 import { ScratchEngine } from './scratch/scratchEngine';
 import { SlotsEngine } from './slots/slotsEngine';
 import { BlackjackHud } from './ui/blackjackHud';
+import { BoxesHud } from './ui/boxesHud';
 import { DiceHud } from './ui/diceHud';
+import { DolphinCrashHud } from './ui/dolphinCrashHud';
 import { FishRunHud } from './ui/fishRunHud';
 import { GolfDartsHud } from './ui/golfDartsHud';
 import { MinesHud } from './ui/minesHud';
@@ -76,7 +80,7 @@ appRoot.innerHTML = `
         <span class="hint-sep">·</span>
         <span><kbd>F</kbd> Echar / Llamar NPCs</span>
         <span class="hint-sep">·</span>
-        <span>Póker · Slots · Blackjack · Ruleta · Plinko · Rasca · Fish Run · Dice · Mines · Golf &amp; Darts</span>
+        <span>Póker · Slots · Blackjack · Ruleta · Plinko · Rasca · Fish Run · Dice · Mines · Golf &amp; Darts · Cajas · Dolphin Crash</span>
       </div>
     </div>
   </div>
@@ -91,6 +95,8 @@ appRoot.innerHTML = `
   <div id="dice-overlay" class="poker-overlay dice-overlay" aria-hidden="true"></div>
   <div id="mines-overlay" class="poker-overlay mines-overlay" aria-hidden="true"></div>
   <div id="golfdarts-overlay" class="poker-overlay golfdarts-overlay" aria-hidden="true"></div>
+  <div id="boxes-overlay" class="poker-overlay boxes-overlay" aria-hidden="true"></div>
+  <div id="dolphin-overlay" class="poker-overlay dolphin-overlay" aria-hidden="true"></div>
 `;
 
 const canvasRoot = document.getElementById('world-canvas-root')!;
@@ -105,6 +111,8 @@ const fishRunOverlay = document.getElementById('fishrun-overlay')!;
 const diceOverlay = document.getElementById('dice-overlay')!;
 const minesOverlay = document.getElementById('mines-overlay')!;
 const golfDartsOverlay = document.getElementById('golfdarts-overlay')!;
+const boxesOverlay = document.getElementById('boxes-overlay')!;
+const dolphinOverlay = document.getElementById('dolphin-overlay')!;
 const interactPrompt = document.getElementById('zone-interact-prompt') as HTMLButtonElement;
 const interactLabel = document.getElementById('zone-interact-label')!;
 const chairPrompt = document.getElementById('chair-interact-prompt') as HTMLButtonElement;
@@ -126,6 +134,8 @@ const fishRunEngine = new FishRunEngine();
 const diceEngine = new DiceEngine();
 const minesEngine = new MinesEngine();
 const precisionEngine = new PrecisionTargetEngine();
+const boxesEngine = new BoxesEngine();
+const dolphinCrashEngine = new DolphinCrashEngine();
 
 const syncExploreHud = () => {
   exploreChipsValue.textContent = pokerEngine.getHumanChips().toLocaleString('es-ES');
@@ -152,6 +162,8 @@ const refreshAllHuds = () => {
   diceHud.refresh();
   minesHud.refresh();
   golfDartsHud.refresh();
+  boxesHud.refresh();
+  dolphinCrashHud.refresh();
 };
 
 const pokerHud = new PokerHud(pokerOverlay, pokerEngine, sound, {
@@ -367,6 +379,60 @@ const golfDartsHud = new GolfDartsHud(golfDartsOverlay, precisionEngine, pokerEn
     casinoWorld?.setGolfDartsNpcOccupied(seatIndex, occupied) ?? false,
 });
 
+const boxesHud = new BoxesHud(boxesOverlay, boxesEngine, pokerEngine, sound, {
+  onStandUp: () => {
+    casinoWorld.standUpToExplore();
+  },
+  onSoundToggle: refreshAllHuds,
+  onSync3D: (state, event) => {
+    casinoWorld?.syncBoxesState(state, event);
+  },
+  getNpcSeats: (): NpcSeatInfo[] =>
+    (casinoWorld?.getBoxesNpcSeats() ?? []).map((s) => ({
+      game: 'boxes',
+      seatIndex: s.seatIndex,
+      seatLabel: s.seatLabel,
+      npcName: s.npcName,
+      occupied: s.occupied,
+      extraInfo: 'Observa tu partida de Cajas Sorpresa',
+    })),
+  onSetNpcOccupied: (seatIndex, occupied) =>
+    casinoWorld?.setBoxesNpcOccupied(seatIndex, occupied) ?? false,
+});
+
+const dolphinCrashHud = new DolphinCrashHud(
+  dolphinOverlay,
+  dolphinCrashEngine,
+  pokerEngine,
+  sound,
+  {
+    onStandUp: () => {
+      casinoWorld.standUpToExplore();
+    },
+    onSoundToggle: refreshAllHuds,
+    onCashOut3D: (mult) => {
+      casinoWorld?.triggerDolphinCashOut(mult);
+    },
+    onCrash3D: (crashPoint) => {
+      casinoWorld?.triggerDolphinCrash(crashPoint);
+    },
+    onSyncVisual3D: (state) => {
+      casinoWorld?.syncDolphinVisual(state);
+    },
+    getNpcSeats: (): NpcSeatInfo[] =>
+      (casinoWorld?.getDolphinNpcSeats() ?? []).map((s) => ({
+        game: 'dolphin',
+        seatIndex: s.seatIndex,
+        seatLabel: s.seatLabel,
+        npcName: s.npcName,
+        occupied: s.occupied,
+        extraInfo: 'Anima tus inmersiones en Dolphin Crash',
+      })),
+    onSetNpcOccupied: (seatIndex, occupied) =>
+      casinoWorld?.setDolphinNpcOccupied(seatIndex, occupied) ?? false,
+  }
+);
+
 const hideAllGameOverlays = () => {
   for (const ov of [
     pokerOverlay,
@@ -379,6 +445,8 @@ const hideAllGameOverlays = () => {
     diceOverlay,
     minesOverlay,
     golfDartsOverlay,
+    boxesOverlay,
+    dolphinOverlay,
   ]) {
     ov.classList.remove('is-visible');
     ov.setAttribute('aria-hidden', 'true');
@@ -393,6 +461,8 @@ const hideAllGameOverlays = () => {
   diceHud.setActive(false);
   minesHud.setActive(false);
   golfDartsHud.setActive(false);
+  boxesHud.setActive(false);
+  dolphinCrashHud.setActive(false);
 };
 
 const handleModeChange = (mode: WorldMode) => {
@@ -411,6 +481,8 @@ const handleModeChange = (mode: WorldMode) => {
     mode === 'transition_to_dice' ||
     mode === 'transition_to_mines' ||
     mode === 'transition_to_golfdarts' ||
+    mode === 'transition_to_boxes' ||
+    mode === 'transition_to_dolphin' ||
     mode === 'transition_to_explore'
   ) {
     exploreHud.classList.remove('is-visible');
@@ -478,6 +550,18 @@ const handleModeChange = (mode: WorldMode) => {
     golfDartsOverlay.classList.add('is-visible');
     golfDartsOverlay.setAttribute('aria-hidden', 'false');
     golfDartsHud.setActive(true);
+  } else if (mode === 'boxes') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    boxesOverlay.classList.add('is-visible');
+    boxesOverlay.setAttribute('aria-hidden', 'false');
+    boxesHud.setActive(true);
+  } else if (mode === 'dolphin') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    dolphinOverlay.classList.add('is-visible');
+    dolphinOverlay.setAttribute('aria-hidden', 'false');
+    dolphinCrashHud.setActive(true);
   }
 };
 
@@ -511,6 +595,12 @@ const handleProximityChange = (zone: InteractZone) => {
     interactPrompt.hidden = false;
   } else if (zone === 'golfdarts') {
     interactLabel.textContent = 'Jugar a Golf / Darts';
+    interactPrompt.hidden = false;
+  } else if (zone === 'boxes') {
+    interactLabel.textContent = 'Jugar a Cajas Sorpresa';
+    interactPrompt.hidden = false;
+  } else if (zone === 'dolphin') {
+    interactLabel.textContent = 'Jugar a Dolphin Crash';
     interactPrompt.hidden = false;
   } else {
     interactPrompt.hidden = true;
@@ -567,6 +657,14 @@ const resolveChairState = (
     const s = casinoWorld?.getGolfDartsNpcSeats()[seatIndex];
     return s ? { npcName: s.npcName, occupied: s.occupied } : null;
   }
+  if (game === 'boxes') {
+    const s = casinoWorld?.getBoxesNpcSeats()[seatIndex];
+    return s ? { npcName: s.npcName, occupied: s.occupied } : null;
+  }
+  if (game === 'dolphin') {
+    const s = casinoWorld?.getDolphinNpcSeats()[seatIndex];
+    return s ? { npcName: s.npcName, occupied: s.occupied } : null;
+  }
   return null;
 };
 
@@ -599,6 +697,12 @@ const handleChairAction = (chair: WorldChairTarget) => {
   } else if (chair.game === 'golfdarts') {
     changed = casinoWorld.setGolfDartsNpcOccupied(chair.seatIndex, nextOccupied);
     if (changed) golfDartsHud.refresh();
+  } else if (chair.game === 'boxes') {
+    changed = casinoWorld.setBoxesNpcOccupied(chair.seatIndex, nextOccupied);
+    if (changed) boxesHud.refresh();
+  } else if (chair.game === 'dolphin') {
+    changed = casinoWorld.setDolphinNpcOccupied(chair.seatIndex, nextOccupied);
+    if (changed) dolphinCrashHud.refresh();
   }
 
   if (changed) {
@@ -640,11 +744,17 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
       plinkoHud.handleLandings(stepOut.landings);
     }
   },
+  onDolphinFrame: (dt) => {
+    dolphinCrashHud.onFrame(dt);
+  },
   onScratchProgress: (progress) => {
     scratchHud.handleScratchProgress(progress);
   },
   onMinesTileClick: (tileIndex) => {
     minesHud.handleTileClick(tileIndex);
+  },
+  onBoxesBoxClick: (boxIndex) => {
+    boxesHud.handleBoxClick(boxIndex);
   },
   onQualityChange: (preset, tier) => {
     const labels: Record<string, string> = {

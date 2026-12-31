@@ -70,6 +70,14 @@
   - **Fuera de rango:** `×0`
 - Pago automático `Math.floor(apuesta × multiplicador)` al saldo global mostrando la distancia exacta en centímetros (ej. `2.4 cm del centro`).
 
+### 11. Bahía Panorámica 3D ("Dolphin Crash / Glacial Dive") — Zona Este-Sureste
+- **Juego tipo Crash en tiempo real 3D** protagonizado por un **delfín 3D estilizado** (cuerpo hidrodinámico, hocico, aleta dorsal, aletas pectorales y cola articulada) nadando en una bahía panorámica ártica con agua translúcida, rayos de luz (*caustics*), témpanos de hielo desplazándose para transmitir velocidad, burbujas dinámicas y un rastro luminoso que cambia de color conforme crece el multiplicador (cyan → dorado → magenta).
+- **Motor desacoplado (`dolphinCrashEngine.ts`):** Crecimiento exponencial continuo con `deltaTime` acotado, generación justa del punto de *crash* al inicio de la ronda, ventana de apuestas con cuenta atrás e inicio inmediato.
+- **Mecánica en tiempo real:**
+  - **Subida continua:** El multiplicador crece sin pausas (`1.00x → 1.15x → 1.48x → 2.30x...`) mientras el delfín acelera y los pingüinos **Chibi Vinyl** (anfitrión + espectadores) se emocionan progresivamente.
+  - **`Cash Out` instantáneo y `Auto Cash-Out`:** Pulsa `Espacio` o `Retirar` en cualquier momento (o configura un objetivo automático como `2.00x`) para cobrar `Math.floor(apuesta × multiplicadorActual)` al saldo global; el delfín sigue nadando hasta su *crash* real para que veas hasta dónde habría llegado.
+  - **Momento Crash:** Al alcanzarse el punto de *crash*, el delfín realiza una inmersión brusca con *splash* 3D, el multiplicador se congela en rojo (`CRASHED @ X.XXx`) y se registra en la tira minimalista de **historial reciente** coloreada por rango.
+
 ---
 
 ## 🎮 Controles
@@ -121,6 +129,21 @@
 - `+` / `-` o botones `Min`, `1/2`, `2×`, `Max` — Ajustar apuesta · Botón `❄️ Viento` — Activar/desactivar brisa ártica
 - `Esc` o botón `Levantarse` — Volver al salón (respeta proyectiles en vuelo y rondas de 3 tiros en curso)
 
+### Glacial Boxes 3D (Cajas Sorpresa)
+- `E` frente al escaparate Sur (`[E] Jugar a Cajas Sorpresa`) — Transición suave hacia una vista frontal/elevada sobre las cajas 3D con *parallax* sutil de ratón
+- **Configuración previa:** Ajusta tu apuesta (`Min`, `1/2`, `2x`, `Max`), elige el tamaño del lote (`6`, `9` o `12` cajas) y el número de cajas trampa, y pulsa `Abrir ronda` (las cajas se sellan al azar al iniciar sin cambios reactivos)
+- **Clic en cajas 3D** (o `R` / botón `Abrir al azar`) — La caja levita, tiembla y abre su tapa articulada:
+  - **Premio** (Pez Dorado, Gema Glacial o Estrella Multiplicadora): suma al multiplicador y bote acumulado con confeti y *ding* ascendente
+  - **Trampa** (Bota Congelada, Erizo de Mar o Bomba de Escarcha): termina la ronda al instante, se pierde el bote y se revelan en semitransparencia el resto de cajas
+- `C` o botón `Cobrar` (`Cash Out`) — Disponible tras abrir al menos 1 caja premiada para sumar el bote actual al saldo global
+- `Esc` o botón `Levantarse` — Volver al salón (avisa y exige cobrar o resolver si hay una ronda activa)
+
+### Dolphin Crash 3D (Glacial Dive)
+- `E` frente a la bahía panorámica Este-Sureste (`[E] Jugar a Dolphin Crash`) — Transición suave (*lerp*) a la vista panorámica del túnel acuático
+- **Cuenta atrás / Apuestas:** Fija la apuesta (`-`/`+`, botones rápidos o input numérico conectado al saldo global) y activa opcionalmente **`Auto Cash-Out`** (ej. `2.00x`)
+- `Espacio` / `Enter` — **Apostar y Nadar** al instante en ventana de apuestas, o **Retirar (`Cash Out`)** en cualquier segundo mientras el delfín sigue nadando
+- `Esc` o botón `Levantarse` — Volver al salón (avisa si tienes una apuesta activa sin retirar)
+
 ---
 
 ## 📁 Arquitectura Modular
@@ -137,8 +160,10 @@ src/
 ├── fishrun/           # Motor Glacial Fish Run (step-multiplier / Cash-Out) + tests
 ├── mines/             # Motor Glacial Mines (5x5 combinatorio, 1-24 minas, Cash-Out) + tests
 ├── precision/         # Motor Glacial Golf & Darts (distancia normalizada, anillos 0x-15x, viento ártico) + tests
+├── boxes/             # Motor Glacial Boxes (6/9/12 cajas selladas, trampas, multiplicador progresivo, Cash-Out) + tests
+├── dolphin/           # Motor Dolphin Crash (curva exponencial en tiempo real, Auto Cash-Out, historial) + tests
 ├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los juegos)
-└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud, PlinkoHud, ScratchHud, FishRunHud, MinesHud, GolfDartsHud)
+└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud, PlinkoHud, ScratchHud, FishRunHud, MinesHud, GolfDartsHud, BoxesHud, DolphinCrashHud)
 ```
 
 ---
