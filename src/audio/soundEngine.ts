@@ -1474,4 +1474,170 @@ export class SoundEngine {
     nGain.connect(ctx.destination);
     noise.start(now);
   }
+
+  /** Subtle shimmering rising hum as a Glacial Box levitates and trembles */
+  public playBoxLevitate(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.24);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.27);
+  }
+
+  /** Crisp latch pop and airy flip as the 3D box lid swings open */
+  public playBoxOpen(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const pop = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime(420, now);
+    pop.frequency.exponentialRampToValueAtTime(760, now + 0.065);
+
+    popGain.gain.setValueAtTime(0.001, now);
+    popGain.gain.linearRampToValueAtTime(0.11, now + 0.008);
+    popGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
+
+    pop.connect(popGain);
+    popGain.connect(ctx.destination);
+    pop.start(now);
+    pop.stop(now + 0.085);
+  }
+
+  /** Ascending crystalline prize ding for Glacial Boxes (scales pitch with combo) */
+  public playBoxPrizeDing(openedCount: number, isCleared = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const semitone = Math.min(14, Math.max(0, (openedCount - 1) * 1.5));
+    const baseFreq = 523.25 * Math.pow(2, semitone / 12);
+    const notes = isCleared
+      ? [baseFreq, baseFreq * 1.25, baseFreq * 1.5, baseFreq * 2, baseFreq * 2.5]
+      : [baseFreq, baseFreq * 1.25, baseFreq * 1.5];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.05;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isCleared ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(isCleared ? 0.1 : 0.08, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + (isCleared ? 0.52 : 0.34));
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.55);
+    });
+
+    if (isCleared) {
+      this.playCoinClatter(8);
+    }
+  }
+
+  /** Dry low-end thud + cold frost hiss when opening a trap box */
+  public playBoxTrapBust(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Dry low thud
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sawtooth';
+    thud.frequency.setValueAtTime(165, now);
+    thud.frequency.exponentialRampToValueAtTime(42, now + 0.24);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420, now);
+    lp.frequency.exponentialRampToValueAtTime(95, now + 0.24);
+
+    thudGain.gain.setValueAtTime(0.001, now);
+    thudGain.gain.linearRampToValueAtTime(0.24, now + 0.012);
+    thudGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+
+    thud.connect(lp);
+    lp.connect(thudGain);
+    thudGain.connect(ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.3);
+
+    // 2. Cold frost hiss
+    const dur = 0.26;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.pow(1 - i / bufferSize, 1.8);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1800;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.11, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(hp);
+    hp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+  }
+
+  /** Warm triumphant chord when cashing out in Glacial Boxes */
+  public playBoxCashOut(multiplier: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const isBig = multiplier >= 2.5;
+    const notes = isBig
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+      : [523.25, 659.25, 783.99, 1046.5];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.05;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isBig ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(isBig ? 0.105 : 0.085, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.52);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.56);
+    });
+
+    if (isBig) {
+      this.playCoinClatter(6);
+    }
+  }
 }
