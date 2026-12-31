@@ -580,6 +580,128 @@ body,
   cursor: not-allowed;
 }
 
+/* ===== Glacial Roulette Minimal HUD ===== */
+.rl-top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rl-hover-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 76, 84, 0.9);
+  border: 1px solid rgba(245, 184, 65, 0.55);
+  color: #fde68a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rl-hover-pill[hidden] {
+  display: none;
+}
+
+.rl-history {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.rl-hist-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #f8fafc;
+  border: 1.5px solid rgba(245, 184, 65, 0.45);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+}
+
+.rl-hist-dot.color-green { background: #059669; }
+.rl-hist-dot.color-red { background: #b91c1c; }
+.rl-hist-dot.color-black { background: #0f172a; }
+
+.rl-dock-inner {
+  width: min(96vw, 940px);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rl-stats {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.rl-bet-total {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  color: var(--ice-cyan);
+}
+
+.rl-chip-selector {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rl-chip-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2.5px dashed rgba(255, 255, 255, 0.65);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.rl-chip-btn.chip-v1 { background: #e2e8f0; color: #0f172a; border-color: #334155; }
+.rl-chip-btn.chip-v5 { background: #e11d48; color: #ffffff; }
+.rl-chip-btn.chip-v25 { background: #0284c7; color: #ffffff; }
+.rl-chip-btn.chip-v100 { background: #d97706; color: #09131f; border-color: #fffbeb; }
+
+.rl-chip-btn.is-selected {
+  transform: translateY(-4px) scale(1.1);
+  box-shadow: 0 0 0 3px var(--amber-gold), 0 6px 16px rgba(245, 184, 65, 0.55);
+}
+
+.rl-chip-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.rl-utility-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rl-util {
+  padding: 6px 10px;
+  font-size: 0.74rem;
+}
+
+.rl-util:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .standup-btn {
   display: inline-flex;
   align-items: center;

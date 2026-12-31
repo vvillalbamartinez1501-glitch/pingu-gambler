@@ -2,9 +2,11 @@ import './style.css';
 import { SoundEngine } from './audio/soundEngine';
 import { BlackjackEngine } from './blackjack/blackjackEngine';
 import { PokerEngine } from './poker/engine';
+import { RouletteEngine } from './roulette/rouletteEngine';
 import { SlotsEngine } from './slots/slotsEngine';
 import { BlackjackHud } from './ui/blackjackHud';
 import { PokerHud } from './ui/pokerHud';
+import { RouletteHud } from './ui/rouletteHud';
 import { SlotsHud } from './ui/slotsHud';
 import { CasinoWorld } from './world3d/casinoWorld';
 import { InteractZone, WorldMode } from './world3d/types';
@@ -55,7 +57,7 @@ appRoot.innerHTML = `
         <span class="hint-sep">·</span>
         <span>Ratón / <kbd>Q</kbd><kbd>E</kbd> Cámara</span>
         <span class="hint-sep">·</span>
-        <span>Centro: Póker · Este: Slots · Suroeste: Blackjack</span>
+        <span>Póker · Slots · Blackjack · Ruleta</span>
       </div>
     </div>
   </div>
@@ -63,6 +65,7 @@ appRoot.innerHTML = `
   <div id="poker-overlay" class="poker-overlay" aria-hidden="true"></div>
   <div id="slots-overlay" class="poker-overlay slots-overlay" aria-hidden="true"></div>
   <div id="blackjack-overlay" class="poker-overlay blackjack-overlay" aria-hidden="true"></div>
+  <div id="roulette-overlay" class="poker-overlay roulette-overlay" aria-hidden="true"></div>
 `;
 
 const canvasRoot = document.getElementById('world-canvas-root')!;
@@ -70,6 +73,7 @@ const exploreHud = document.getElementById('explore-hud')!;
 const pokerOverlay = document.getElementById('poker-overlay')!;
 const slotsOverlay = document.getElementById('slots-overlay')!;
 const blackjackOverlay = document.getElementById('blackjack-overlay')!;
+const rouletteOverlay = document.getElementById('roulette-overlay')!;
 const interactPrompt = document.getElementById('zone-interact-prompt') as HTMLButtonElement;
 const interactLabel = document.getElementById('zone-interact-label')!;
 const exploreMuteBtn = document.getElementById('explore-mute-btn') as HTMLButtonElement;
@@ -81,6 +85,7 @@ const sound = new SoundEngine();
 const pokerEngine = new PokerEngine(true);
 const slotsEngine = new SlotsEngine();
 const blackjackEngine = new BlackjackEngine();
+const rouletteEngine = new RouletteEngine();
 
 const syncExploreHud = () => {
   exploreChipsValue.textContent = pokerEngine.getHumanChips().toLocaleString('es-ES');
@@ -96,26 +101,26 @@ window.addEventListener('keydown', unlockAudioOnce, { once: true });
 
 let casinoWorld: CasinoWorld;
 
+const refreshAllHuds = () => {
+  syncExploreHud();
+  pokerHud.refresh();
+  slotsHud.refresh();
+  blackjackHud.refresh();
+  rouletteHud.refresh();
+};
+
 const pokerHud = new PokerHud(pokerOverlay, pokerEngine, sound, {
   onStandUp: () => {
     casinoWorld.standUpToExplore();
   },
-  onSoundToggle: () => {
-    syncExploreHud();
-    slotsHud.refresh();
-    blackjackHud.refresh();
-  },
+  onSoundToggle: refreshAllHuds,
 });
 
 const slotsHud = new SlotsHud(slotsOverlay, slotsEngine, pokerEngine, sound, {
   onExit: () => {
     casinoWorld.standUpToExplore();
   },
-  onSoundToggle: () => {
-    syncExploreHud();
-    pokerHud.refresh();
-    blackjackHud.refresh();
-  },
+  onSoundToggle: refreshAllHuds,
   onStartSpin3D: (outcome, onFinished) => {
     casinoWorld.triggerSlotSpinAnimation(outcome, onFinished);
   },
@@ -130,14 +135,30 @@ const blackjackHud = new BlackjackHud(
     onStandUp: () => {
       casinoWorld.standUpToExplore();
     },
-    onSoundToggle: () => {
-      syncExploreHud();
-      pokerHud.refresh();
-      slotsHud.refresh();
-    },
+    onSoundToggle: refreshAllHuds,
     onStateSync: (state, chips, event) => {
       casinoWorld?.syncBlackjackState(state, chips, event);
     },
+  }
+);
+
+const rouletteHud = new RouletteHud(
+  rouletteOverlay,
+  rouletteEngine,
+  pokerEngine,
+  sound,
+  {
+    onStandUp: () => {
+      casinoWorld.standUpToExplore();
+    },
+    onSoundToggle: refreshAllHuds,
+    onSyncBets3D: (bets) => {
+      casinoWorld?.syncRouletteBets(bets);
+    },
+    onStartSpin3D: (result, onComplete) => {
+      casinoWorld.triggerRouletteSpin(result, onComplete);
+    },
+    onToggleCameraFocus: () => casinoWorld.toggleRouletteCameraFocus(),
   }
 );
 
@@ -148,9 +169,12 @@ const hideAllGameOverlays = () => {
   slotsOverlay.setAttribute('aria-hidden', 'true');
   blackjackOverlay.classList.remove('is-visible');
   blackjackOverlay.setAttribute('aria-hidden', 'true');
+  rouletteOverlay.classList.remove('is-visible');
+  rouletteOverlay.setAttribute('aria-hidden', 'true');
   pokerHud.setActive(false);
   slotsHud.setActive(false);
   blackjackHud.setActive(false);
+  rouletteHud.setActive(false);
 };
 
 const handleModeChange = (mode: WorldMode) => {
@@ -162,6 +186,7 @@ const handleModeChange = (mode: WorldMode) => {
     mode === 'transition_to_poker' ||
     mode === 'transition_to_slots' ||
     mode === 'transition_to_blackjack' ||
+    mode === 'transition_to_roulette' ||
     mode === 'transition_to_explore'
   ) {
     exploreHud.classList.remove('is-visible');
@@ -186,6 +211,12 @@ const handleModeChange = (mode: WorldMode) => {
     blackjackOverlay.classList.add('is-visible');
     blackjackOverlay.setAttribute('aria-hidden', 'false');
     blackjackHud.setActive(true);
+  } else if (mode === 'roulette') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    rouletteOverlay.classList.add('is-visible');
+    rouletteOverlay.setAttribute('aria-hidden', 'false');
+    rouletteHud.setActive(true);
   }
 };
 
@@ -198,6 +229,9 @@ const handleProximityChange = (zone: InteractZone) => {
     interactPrompt.hidden = false;
   } else if (zone === 'blackjack') {
     interactLabel.textContent = 'Jugar al Blackjack';
+    interactPrompt.hidden = false;
+  } else if (zone === 'roulette') {
+    interactLabel.textContent = 'Jugar a la Ruleta';
     interactPrompt.hidden = false;
   } else {
     interactPrompt.hidden = true;
@@ -212,6 +246,12 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
   },
   onSlotLeverPull: () => {
     slotsHud.triggerSpin();
+  },
+  onRouletteSpotClick: (spot, button) => {
+    rouletteHud.handleSpotClick(spot, button);
+  },
+  onRouletteSpotHover: (spot) => {
+    rouletteHud.handleSpotHover(spot);
   },
 });
 
@@ -228,10 +268,7 @@ interactPrompt.addEventListener('click', () => {
 exploreMuteBtn.addEventListener('click', () => {
   sound.unlock();
   sound.toggleMute();
-  syncExploreHud();
-  pokerHud.refresh();
-  slotsHud.refresh();
-  blackjackHud.refresh();
+  refreshAllHuds();
 });
 
 // Minimal virtual touch joystick (visible only on coarse/touch devices via CSS)
