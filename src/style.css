@@ -533,6 +533,53 @@ body,
   font-size: 0.72rem;
 }
 
+/* ===== Blackjack Minimal Score Pills ===== */
+.bj-score-cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.bj-scores-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bj-score-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(6, 19, 32, 0.84);
+  border: 1px solid rgba(165, 224, 255, 0.28);
+  backdrop-filter: blur(10px);
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  color: var(--frost-white);
+}
+
+.bj-score-pill.is-player {
+  border-color: rgba(245, 184, 65, 0.5);
+  color: var(--amber-gold);
+}
+
+.btn kbd {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(9, 19, 31, 0.28);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .standup-btn {
   display: inline-flex;
   align-items: center;

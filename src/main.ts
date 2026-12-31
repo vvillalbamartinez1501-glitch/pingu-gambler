@@ -1,7 +1,9 @@
 import './style.css';
 import { SoundEngine } from './audio/soundEngine';
+import { BlackjackEngine } from './blackjack/blackjackEngine';
 import { PokerEngine } from './poker/engine';
 import { SlotsEngine } from './slots/slotsEngine';
+import { BlackjackHud } from './ui/blackjackHud';
 import { PokerHud } from './ui/pokerHud';
 import { SlotsHud } from './ui/slotsHud';
 import { CasinoWorld } from './world3d/casinoWorld';
@@ -53,19 +55,21 @@ appRoot.innerHTML = `
         <span class="hint-sep">·</span>
         <span>Ratón / <kbd>Q</kbd><kbd>E</kbd> Cámara</span>
         <span class="hint-sep">·</span>
-        <span>Mesa VIP (Póker) · Este (Glacial Slots)</span>
+        <span>Centro: Póker · Este: Slots · Suroeste: Blackjack</span>
       </div>
     </div>
   </div>
 
   <div id="poker-overlay" class="poker-overlay" aria-hidden="true"></div>
   <div id="slots-overlay" class="poker-overlay slots-overlay" aria-hidden="true"></div>
+  <div id="blackjack-overlay" class="poker-overlay blackjack-overlay" aria-hidden="true"></div>
 `;
 
 const canvasRoot = document.getElementById('world-canvas-root')!;
 const exploreHud = document.getElementById('explore-hud')!;
 const pokerOverlay = document.getElementById('poker-overlay')!;
 const slotsOverlay = document.getElementById('slots-overlay')!;
+const blackjackOverlay = document.getElementById('blackjack-overlay')!;
 const interactPrompt = document.getElementById('zone-interact-prompt') as HTMLButtonElement;
 const interactLabel = document.getElementById('zone-interact-label')!;
 const exploreMuteBtn = document.getElementById('explore-mute-btn') as HTMLButtonElement;
@@ -76,6 +80,7 @@ const joystickKnob = document.getElementById('joystick-knob')!;
 const sound = new SoundEngine();
 const pokerEngine = new PokerEngine(true);
 const slotsEngine = new SlotsEngine();
+const blackjackEngine = new BlackjackEngine();
 
 const syncExploreHud = () => {
   exploreChipsValue.textContent = pokerEngine.getHumanChips().toLocaleString('es-ES');
@@ -98,6 +103,7 @@ const pokerHud = new PokerHud(pokerOverlay, pokerEngine, sound, {
   onSoundToggle: () => {
     syncExploreHud();
     slotsHud.refresh();
+    blackjackHud.refresh();
   },
 });
 
@@ -108,48 +114,78 @@ const slotsHud = new SlotsHud(slotsOverlay, slotsEngine, pokerEngine, sound, {
   onSoundToggle: () => {
     syncExploreHud();
     pokerHud.refresh();
+    blackjackHud.refresh();
   },
   onStartSpin3D: (outcome, onFinished) => {
     casinoWorld.triggerSlotSpinAnimation(outcome, onFinished);
   },
 });
 
+const blackjackHud = new BlackjackHud(
+  blackjackOverlay,
+  blackjackEngine,
+  pokerEngine,
+  sound,
+  {
+    onStandUp: () => {
+      casinoWorld.standUpToExplore();
+    },
+    onSoundToggle: () => {
+      syncExploreHud();
+      pokerHud.refresh();
+      slotsHud.refresh();
+    },
+    onStateSync: (state, chips, event) => {
+      casinoWorld?.syncBlackjackState(state, chips, event);
+    },
+  }
+);
+
+const hideAllGameOverlays = () => {
+  pokerOverlay.classList.remove('is-visible');
+  pokerOverlay.setAttribute('aria-hidden', 'true');
+  slotsOverlay.classList.remove('is-visible');
+  slotsOverlay.setAttribute('aria-hidden', 'true');
+  blackjackOverlay.classList.remove('is-visible');
+  blackjackOverlay.setAttribute('aria-hidden', 'true');
+  pokerHud.setActive(false);
+  slotsHud.setActive(false);
+  blackjackHud.setActive(false);
+};
+
 const handleModeChange = (mode: WorldMode) => {
   if (mode === 'explore') {
     exploreHud.classList.add('is-visible');
-    pokerOverlay.classList.remove('is-visible');
-    pokerOverlay.setAttribute('aria-hidden', 'true');
-    slotsOverlay.classList.remove('is-visible');
-    slotsOverlay.setAttribute('aria-hidden', 'true');
-    pokerHud.setActive(false);
-    slotsHud.setActive(false);
+    hideAllGameOverlays();
     syncExploreHud();
   } else if (
     mode === 'transition_to_poker' ||
     mode === 'transition_to_slots' ||
+    mode === 'transition_to_blackjack' ||
     mode === 'transition_to_explore'
   ) {
     exploreHud.classList.remove('is-visible');
-    pokerOverlay.classList.remove('is-visible');
-    slotsOverlay.classList.remove('is-visible');
     interactPrompt.hidden = true;
-    pokerHud.setActive(false);
-    slotsHud.setActive(false);
+    hideAllGameOverlays();
   } else if (mode === 'poker') {
     exploreHud.classList.remove('is-visible');
-    slotsOverlay.classList.remove('is-visible');
+    hideAllGameOverlays();
     pokerOverlay.classList.add('is-visible');
     pokerOverlay.setAttribute('aria-hidden', 'false');
-    slotsHud.setActive(false);
     pokerHud.setActive(true);
     casinoWorld.syncPokerState(pokerEngine.getState());
   } else if (mode === 'slots') {
     exploreHud.classList.remove('is-visible');
-    pokerOverlay.classList.remove('is-visible');
+    hideAllGameOverlays();
     slotsOverlay.classList.add('is-visible');
     slotsOverlay.setAttribute('aria-hidden', 'false');
-    pokerHud.setActive(false);
     slotsHud.setActive(true);
+  } else if (mode === 'blackjack') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    blackjackOverlay.classList.add('is-visible');
+    blackjackOverlay.setAttribute('aria-hidden', 'false');
+    blackjackHud.setActive(true);
   }
 };
 
@@ -159,6 +195,9 @@ const handleProximityChange = (zone: InteractZone) => {
     interactPrompt.hidden = false;
   } else if (zone === 'slots') {
     interactLabel.textContent = 'Jugar a Glacial Slots';
+    interactPrompt.hidden = false;
+  } else if (zone === 'blackjack') {
+    interactLabel.textContent = 'Jugar al Blackjack';
     interactPrompt.hidden = false;
   } else {
     interactPrompt.hidden = true;
@@ -192,6 +231,7 @@ exploreMuteBtn.addEventListener('click', () => {
   syncExploreHud();
   pokerHud.refresh();
   slotsHud.refresh();
+  blackjackHud.refresh();
 });
 
 // Minimal virtual touch joystick (visible only on coarse/touch devices via CSS)
