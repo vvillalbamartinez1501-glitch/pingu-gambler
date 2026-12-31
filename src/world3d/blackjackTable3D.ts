@@ -197,6 +197,7 @@ export class BlackjackTable3D {
     const feltSideMat = new THREE.MeshStandardMaterial({ color: 0x072b32, roughness: 0.85 });
     const feltTop = new THREE.Mesh(feltGeo, [feltSideMat, feltMat, feltSideMat]);
     feltTop.scale.set(1.15, 1, 0.88);
+    feltTop.rotation.y = Math.PI / 2;
     feltTop.position.set(0, 1.01, 0.12);
     feltTop.receiveShadow = true;
     this.group.add(feltTop);

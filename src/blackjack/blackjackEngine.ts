@@ -204,6 +204,7 @@ export class BlackjackEngine {
     }
 
     this.state.phase = 'player_turn';
+    this.recomputeScores(availableChips - bet);
     this.state.statusMessage = 'Tu turno — ¿Pedir, Plantarse o Doblar?';
     this.emit({ type: 'deal' });
     return bet;
