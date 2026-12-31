@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
 import { BlackjackEvent, BlackjackState } from '../blackjack/blackjackEngine';
+import { FishRunRisk, PredatorSpecies } from '../fishrun/fishRunEngine';
 import {
   PlinkoBall,
   PlinkoLandingResult,
@@ -9,6 +10,7 @@ import {
 } from '../plinko/plinkoEngine';
 import { GameEvent, GameState } from '../poker/types';
 import { PlacedBet, RouletteBetSpot, RouletteNpcSeat, RouletteSpinResult } from '../roulette/rouletteEngine';
+import { ScratchTicket, ScratchTierId, ScratchWinTier } from '../scratch/scratchEngine';
 import { SpinOutcome } from '../slots/slotsEngine';
 import { buildIcebergLounge } from './loungeEnvironment';
 import { disposeChibiPenguinResources } from './penguinChibiBuilder';
@@ -35,6 +37,7 @@ export interface CasinoWorldCallbacks {
   onRouletteSpotHover?: (spot: RouletteBetSpot | null) => void;
   onPlinkoDropClick?: (dropXNorm: number) => void;
   onPlinkoFrame?: (dt: number) => void;
+  onScratchProgress?: (progress: number) => void;
   onQualityChange?: (preset: QualityPreset, tier: EffectiveTier) => void;
 }
 
@@ -88,6 +91,8 @@ export class CasinoWorld {
   private rouletteCamPos = new THREE.Vector3();
   private rouletteCamLook = new THREE.Vector3();
   private lastHoveredSpotId: string | null = null;
+  private scratchPointerId: number | null = null;
+  private scratchDragging = false;
 
   constructor(
     container: HTMLElement,
@@ -155,6 +160,14 @@ export class CasinoWorld {
         onPegHit: (row, totalRows) => this.sound.playPlinkoPeg(row, totalRows),
         onWin: (tier) => this.sound.playSlotWin(tier),
         onLose: () => this.sound.playFold(),
+      },
+      {
+        onScratchGrain: (intensity) => this.sound.playScratchGrain(intensity),
+      },
+      {
+        onSwimStep: (step, totalSteps) => this.sound.playFishSwim(step, totalSteps),
+        onPredatorChomp: () => this.sound.playFishPredatorChomp(),
+        onCashOut: (mult) => this.sound.playFishCashOut(mult),
       }
     );
 
@@ -273,6 +286,42 @@ export class CasinoWorld {
     return this.lounge.plinkoBoard.setNpcOccupied(seatIndex, occupied);
   }
 
+  public getFishRunNpcSeats() {
+    return this.lounge.fishRunTank.getNpcSeats();
+  }
+
+  public setFishRunNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    return this.lounge.fishRunTank.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public rebuildFishRunRisk(risk: FishRunRisk): void {
+    this.lounge.fishRunTank.rebuildLaneSigns(risk);
+  }
+
+  public startFishRunVisual(risk: FishRunRisk): void {
+    this.lounge.fishRunTank.startRoundVisual(risk);
+  }
+
+  public triggerFishRunSafeStep(step: number, multiplier: number, isMaxWin: boolean): void {
+    this.lounge.fishRunTank.triggerSafeStepVisual(step, multiplier, isMaxWin);
+  }
+
+  public triggerFishRunCashOut(step: number, multiplier: number, payout: number): void {
+    this.lounge.fishRunTank.triggerCashOutVisual(step, multiplier, payout);
+  }
+
+  public triggerFishRunPredatorDefeat(
+    failedStep: number,
+    species: PredatorSpecies,
+    onComplete?: () => void
+  ): void {
+    this.lounge.fishRunTank.triggerPredatorDefeatVisual(failedStep, species, onComplete);
+  }
+
+  public isFishRunPredatorAnimating(): boolean {
+    return this.lounge.fishRunTank.isAnimatingPredator();
+  }
+
   public interactWithNearbyChair(): void {
     if (this.mode !== 'explore' || !this.nearbyChair) return;
     this.sound.unlock();
@@ -303,6 +352,9 @@ export class CasinoWorld {
     }
     for (const c of this.lounge.plinkoBoard.getNpcChairWorldPositions()) {
       candidates.push({ game: 'plinko', gameLabel: 'Plinko', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
+    }
+    for (const c of this.lounge.fishRunTank.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'fishrun', gameLabel: 'Fish Run', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
     }
 
     let best: WorldChairTarget | null = null;
@@ -380,6 +432,25 @@ export class CasinoWorld {
     this.lounge.slotsNpcController.triggerSeatedNpcSpins();
   }
 
+  public setScratchTierPreview(tierId: ScratchTierId): void {
+    this.lounge.scratchKiosk.setSelectedTierPreview(tierId);
+  }
+
+  public loadScratchTicket(ticket: ScratchTicket): void {
+    this.lounge.scratchKiosk.loadPurchasedTicket(ticket);
+  }
+
+  public triggerScratchAutoReveal(): void {
+    this.lounge.scratchKiosk.triggerAutoReveal();
+    this.scratchDragging = false;
+    this.scratchPointerId = null;
+    this.renderer.domElement.style.cursor = 'default';
+  }
+
+  public triggerScratchVendorReaction(winTier: ScratchWinTier): void {
+    this.lounge.scratchKiosk.triggerVendorReaction(winTier);
+  }
+
   public interactWithActiveZone(): void {
     if (this.mode !== 'explore') return;
     if (this.activeZone === 'poker') {
@@ -392,6 +463,10 @@ export class CasinoWorld {
       this.sitAtRouletteTable();
     } else if (this.activeZone === 'plinko') {
       this.focusPlinkoBoard();
+    } else if (this.activeZone === 'scratch') {
+      this.focusScratchKiosk();
+    } else if (this.activeZone === 'fishrun') {
+      this.focusFishRunTank();
     }
   }
 
@@ -528,6 +603,58 @@ export class CasinoWorld {
     this.callbacks.onModeChange(this.mode);
   }
 
+  public focusScratchKiosk(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'scratch';
+    this.mode = 'transition_to_scratch';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.scratchKiosk.getCameraWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.82;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.scratchBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
+  public focusFishRunTank(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'fishrun';
+    this.mode = 'transition_to_fishrun';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.fishRunTank.getCameraWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.85;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.fishRunBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
   public standUpToExplore(): void {
     if (
       this.mode !== 'poker' &&
@@ -539,7 +666,11 @@ export class CasinoWorld {
       this.mode !== 'roulette' &&
       this.mode !== 'transition_to_roulette' &&
       this.mode !== 'plinko' &&
-      this.mode !== 'transition_to_plinko'
+      this.mode !== 'transition_to_plinko' &&
+      this.mode !== 'scratch' &&
+      this.mode !== 'transition_to_scratch' &&
+      this.mode !== 'fishrun' &&
+      this.mode !== 'transition_to_fishrun'
     ) {
       return;
     }
@@ -548,6 +679,9 @@ export class CasinoWorld {
     this.mode = 'transition_to_explore';
     this.lounge.pokerTable.setPlayerSeated(false);
     this.lounge.rouletteTable.setHoverInfo(null);
+    this.lounge.scratchKiosk.clearPointer();
+    this.scratchDragging = false;
+    this.scratchPointerId = null;
     this.renderer.domElement.style.cursor = '';
 
     if (this.returnFromZone === 'slots') {
@@ -573,6 +707,18 @@ export class CasinoWorld {
       this.player.cameraYaw = stand.cameraYaw;
       this.player.cameraPitch = 0.32;
       this.lounge.plinkoBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'scratch') {
+      const stand = this.lounge.scratchKiosk.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.32;
+      this.lounge.scratchBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'fishrun') {
+      const stand = this.lounge.fishRunTank.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.32;
+      this.lounge.fishRunBeaconRing.visible = true;
     } else {
       this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
       this.player.cameraYaw = 0;
@@ -628,6 +774,16 @@ export class CasinoWorld {
     return this.lounge.plinkoBoard.worldPointToDropNormX(hits[0].point);
   }
 
+  private raycastScratchCardUv(clientX: number, clientY: number): THREE.Vector2 | null {
+    const rect = this.canvasRect;
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObject(this.lounge.scratchKiosk.ticketHitMesh, false);
+    if (hits.length === 0 || !hits[0].uv) return null;
+    return hits[0].uv;
+  }
+
   private handleCanvasPointerDown = (e: PointerEvent): void => {
     const isPrimary = e.pointerType === 'touch' || e.button === 0;
 
@@ -652,6 +808,20 @@ export class CasinoWorld {
       if (dropX !== null) {
         this.lounge.plinkoBoard.setDropIndicatorX(dropX);
         this.callbacks.onPlinkoDropClick?.(dropX);
+      }
+      return;
+    }
+
+    if (this.mode === 'scratch' && isPrimary) {
+      const uv = this.raycastScratchCardUv(e.clientX, e.clientY);
+      if (uv) {
+        this.scratchPointerId = e.pointerId;
+        this.scratchDragging = true;
+        const res = this.lounge.scratchKiosk.handleCardPointer(uv, true, false);
+        if (res.inScratchZone) {
+          this.renderer.domElement.style.cursor = 'none';
+          this.callbacks.onScratchProgress?.(res.progress);
+        }
       }
     }
   };
@@ -695,6 +865,21 @@ export class CasinoWorld {
       } else {
         this.renderer.domElement.style.cursor = 'default';
       }
+    } else if (this.mode === 'scratch') {
+      if (this.scratchDragging && e.pointerId === this.scratchPointerId) {
+        const uv = this.raycastScratchCardUv(e.clientX, e.clientY);
+        const res = this.lounge.scratchKiosk.handleCardPointer(uv, true, true);
+        this.renderer.domElement.style.cursor = res.inScratchZone ? 'none' : 'default';
+        if (res.inScratchZone) {
+          this.callbacks.onScratchProgress?.(res.progress);
+        }
+        return;
+      }
+      if (e.pointerType !== 'touch') {
+        const uv = this.raycastScratchCardUv(e.clientX, e.clientY);
+        const res = this.lounge.scratchKiosk.handleCardPointer(uv, false, false);
+        this.renderer.domElement.style.cursor = res.inScratchZone ? 'none' : 'default';
+      }
     }
   };
 
@@ -711,6 +896,15 @@ export class CasinoWorld {
       if (dragged <= 24) {
         this.callbacks.onSlotLeverPull?.();
       }
+    } else if (
+      this.mode === 'scratch' &&
+      this.scratchDragging &&
+      e.pointerId === this.scratchPointerId
+    ) {
+      this.scratchDragging = false;
+      this.scratchPointerId = null;
+      this.lounge.scratchKiosk.clearPointer();
+      this.renderer.domElement.style.cursor = 'default';
     }
   };
 
@@ -791,6 +985,8 @@ export class CasinoWorld {
       const distBj = this.player.position.distanceTo(this.lounge.blackjackCenter);
       const distRl = this.player.position.distanceTo(this.lounge.rouletteCenter);
       const distPl = this.player.position.distanceTo(this.lounge.plinkoCenter);
+      const distSc = this.player.position.distanceTo(this.lounge.scratchCenter);
+      const distFr = this.player.position.distanceTo(this.lounge.fishRunCenter);
       let nextZone: InteractZone = null;
       if (distSlots <= this.lounge.slotsInteractRadius) {
         nextZone = 'slots';
@@ -800,6 +996,10 @@ export class CasinoWorld {
         nextZone = 'roulette';
       } else if (distPl <= this.lounge.plinkoInteractRadius) {
         nextZone = 'plinko';
+      } else if (distSc <= this.lounge.scratchInteractRadius) {
+        nextZone = 'scratch';
+      } else if (distFr <= this.lounge.fishRunInteractRadius) {
+        nextZone = 'fishrun';
       } else if (distPoker <= this.lounge.pokerInteractRadius) {
         nextZone = 'poker';
       }
@@ -837,6 +1037,8 @@ export class CasinoWorld {
       this.mode === 'transition_to_blackjack' ||
       this.mode === 'transition_to_roulette' ||
       this.mode === 'transition_to_plinko' ||
+      this.mode === 'transition_to_scratch' ||
+      this.mode === 'transition_to_fishrun' ||
       this.mode === 'transition_to_explore'
     ) {
       this.chairHighlightRing.visible = false;
@@ -858,6 +1060,10 @@ export class CasinoWorld {
           this.mode = 'roulette';
         } else if (this.mode === 'transition_to_plinko') {
           this.mode = 'plinko';
+        } else if (this.mode === 'transition_to_scratch') {
+          this.mode = 'scratch';
+        } else if (this.mode === 'transition_to_fishrun') {
+          this.mode = 'fishrun';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -968,6 +1174,39 @@ export class CasinoWorld {
         base.lookAt.x + this.smoothParallaxX * 0.22,
         base.lookAt.y - this.smoothParallaxY * 0.1,
         base.lookAt.z
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'scratch') {
+      // Steady close-up view of the tilted 3D scratch ticket for crisp mouse/touch scratching
+      const base = this.lounge.scratchKiosk.getCameraWorld();
+      this.camera.position.set(
+        base.pos.x,
+        base.pos.y + Math.sin(elapsed * 0.7) * 0.005,
+        base.pos.z
+      );
+      this.currentLook.copy(base.lookAt);
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'fishrun') {
+      // Side/slightly elevated view of Glacial Fish Run channel with gentle parallax & predator chomp shake
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const base = this.lounge.fishRunTank.getCameraWorld();
+      const rotY = this.lounge.fishRunTank.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+      this.lounge.fishRunTank.getCameraShakeOffset(this.shakeVec);
+
+      this.camera.position.set(
+        base.pos.x + rightX * this.smoothParallaxX * 0.14 + this.shakeVec.x,
+        base.pos.y - this.smoothParallaxY * 0.06 + Math.sin(elapsed * 0.75) * 0.01 + this.shakeVec.y,
+        base.pos.z + rightZ * this.smoothParallaxX * 0.14 + this.shakeVec.z
+      );
+      this.currentLook.set(
+        base.lookAt.x + rightX * this.smoothParallaxX * 0.24 + this.shakeVec.x * 0.5,
+        base.lookAt.y - this.smoothParallaxY * 0.09 + this.shakeVec.y * 0.5,
+        base.lookAt.z + rightZ * this.smoothParallaxX * 0.24 + this.shakeVec.z * 0.5
       );
       this.camera.lookAt(this.currentLook);
     }

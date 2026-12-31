@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
+import { FishRun3DAudioHooks, FishRunTank3D } from './fishRunTank3D';
 import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
 import { createPenguin3D } from './penguinMesh';
 import { PenguinModel } from './penguinModel';
-import { SLOT_SYMBOLS } from '../slots/slotsEngine';
+import { SLOT_SYMBOLS, SlotsEngine } from '../slots/slotsEngine';
 import { Plinko3DAudioHooks, PlinkoBoard3D } from './plinkoBoard3D';
 import { PokerTable3D, PokerTable3DAudioHooks } from './pokerTable3D';
 import { Roulette3DAudioHooks, RouletteTable3D } from './rouletteTable3D';
+import { ScratchKiosk3D, ScratchKioskAudioHooks } from './scratchKiosk3D';
 import { SlotMachine3D, SlotMachineAudioHooks } from './slotMachine3D';
 import { AnimatedEntity, Collider, LoungeSceneData } from './types';
 
@@ -77,7 +79,9 @@ export function buildIcebergLounge(
   slotAudioHooks: SlotMachineAudioHooks = {},
   blackjackAudioHooks: Blackjack3DAudioHooks = {},
   rouletteAudioHooks: Roulette3DAudioHooks = {},
-  plinkoAudioHooks: Plinko3DAudioHooks = {}
+  plinkoAudioHooks: Plinko3DAudioHooks = {},
+  scratchAudioHooks: ScratchKioskAudioHooks = {},
+  fishRunAudioHooks: FishRun3DAudioHooks = {}
 ): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
@@ -523,6 +527,7 @@ export function buildIcebergLounge(
       }));
     },
     triggerSeatedNpcSpins: () => {
+      const npcSlotsEngine = new SlotsEngine();
       slotNpcMeta.forEach((meta, idx) => {
         if (!meta.occupied) return;
         const model = slotNpcModels[idx];
@@ -531,24 +536,13 @@ export function buildIcebergLounge(
         const i0 = Math.floor(Math.random() * SLOT_SYMBOLS.length);
         const i1 = Math.floor(Math.random() * SLOT_SYMBOLS.length);
         const i2 = Math.floor(Math.random() * SLOT_SYMBOLS.length);
-        const win = i0 === i1 || i1 === i2 || i0 === i2;
-        machine.startSpinAnimation(
-          {
-            indices: [i0, i1, i2],
-            symbols: [SLOT_SYMBOLS[i0], SLOT_SYMBOLS[i1], SLOT_SYMBOLS[i2]],
-            bet: 20,
-            multiplier: win ? 2 : 0,
-            payout: win ? 40 : 0,
-            tier: win ? 'small' : 'none',
-            isNearMiss: false,
-            label: '',
-          },
-          () => {
-            if (meta.occupied) {
-              model.triggerGesture(win ? 'win' : 'lose');
-            }
+        const outcome = npcSlotsEngine.evaluateIndices([i0, i1, i2], 20);
+        const win = outcome.payout > 0;
+        machine.startSpinAnimation(outcome, () => {
+          if (meta.occupied) {
+            model.triggerGesture(win ? 'win' : 'lose');
           }
-        );
+        });
       });
     },
   };
@@ -666,8 +660,66 @@ export function buildIcebergLounge(
     },
   });
 
+  // ===== 8d. Glacial Scratch 3D Ticket Kiosk (West) =====
+  const scratchCenter = new THREE.Vector3(-11.0, 0, 0.0);
+  const scratchKiosk = new ScratchKiosk3D(scratchAudioHooks);
+  scratchKiosk.group.position.copy(scratchCenter);
+  scratchKiosk.group.rotation.y = Math.PI / 2;
+  scene.add(scratchKiosk.group);
+  colliders.push({ kind: 'box', minX: -12.1, maxX: -10.1, minZ: -1.85, maxZ: 1.85 });
+
+  const scStandWorld = scratchKiosk.getStandPosWorld().pos;
+  const scratchBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  scratchBeaconRing.rotation.x = -Math.PI / 2;
+  scratchBeaconRing.position.set(scStandWorld.x, 0.02, scStandWorld.z);
+  scene.add(scratchBeaconRing);
+
+  animatedEntities.push({
+    zone: 'scratch',
+    update: (elapsed, dt) => {
+      scratchKiosk.update(elapsed, dt);
+    },
+  });
+
+  // ===== 8e. Interactive Glacial Fish Run 3D Channel (North-East) =====
+  const fishRunCenter = new THREE.Vector3(8.0, 0, -8.8);
+  const fishRunTank = new FishRunTank3D(fishRunAudioHooks);
+  fishRunTank.group.position.copy(fishRunCenter);
+  fishRunTank.group.rotation.y = -Math.PI / 4;
+  scene.add(fishRunTank.group);
+  colliders.push({ kind: 'circle', x: fishRunCenter.x, z: fishRunCenter.z, radius: 2.35 });
+
+  const frStandWorld = fishRunTank.getStandPosWorld().pos;
+  const fishRunBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x2dd4bf,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  fishRunBeaconRing.rotation.x = -Math.PI / 2;
+  fishRunBeaconRing.position.set(frStandWorld.x, 0.02, frStandWorld.z);
+  scene.add(fishRunBeaconRing);
+
+  animatedEntities.push({
+    zone: 'fishrun',
+    update: (elapsed, dt) => {
+      fishRunTank.update(elapsed, dt);
+    },
+  });
+
   // ===== 9. Roaming Ambient Penguin Guests & Beacon Pulse =====
-  const guest1 = createPenguin3D('tophat', { scale: 0.92 });
+  const guest1 = createPenguin3D('bowtie', { scale: 0.92 });
   scene.add(guest1.group);
   const guest2 = createPenguin3D('scarf', { scale: 0.9 });
   guest2.group.position.set(-5.8, 0, -4.6);
@@ -680,6 +732,8 @@ export function buildIcebergLounge(
     { ring: blackjackBeaconRing, phase: 2.4 },
     { ring: rouletteBeaconRing, phase: 3.6 },
     { ring: plinkoBeaconRing, phase: 4.8 },
+    { ring: scratchBeaconRing, phase: 5.8 },
+    { ring: fishRunBeaconRing, phase: 6.6 },
   ];
 
   animatedEntities.push({
@@ -695,10 +749,10 @@ export function buildIcebergLounge(
 
       // Guest 1 strolling in an oval near the north-east hall (full chibi waddle)
       const t1 = elapsed * 0.28;
-      const x1 = 4.2 + Math.cos(t1) * 2.2;
-      const z1 = -7.6 + Math.sin(t1) * 1.4;
-      const nx1 = 4.2 + Math.cos(t1 + 0.05) * 2.2;
-      const nz1 = -7.6 + Math.sin(t1 + 0.05) * 1.4;
+      const x1 = 3.4 + Math.cos(t1) * 1.8;
+      const z1 = -5.8 + Math.sin(t1) * 1.2;
+      const nx1 = 3.4 + Math.cos(t1 + 0.05) * 1.8;
+      const nz1 = -5.8 + Math.sin(t1 + 0.05) * 1.2;
       const waddle1 = Math.sin(elapsed * 7.2);
       guest1.group.position.set(x1, 0, z1);
       guest1.group.lookAt(nx1, 0, nz1);
@@ -761,5 +815,13 @@ export function buildIcebergLounge(
     plinkoCenter,
     plinkoInteractRadius: 4.9,
     plinkoBeaconRing,
+    scratchKiosk,
+    scratchCenter,
+    scratchInteractRadius: 4.5,
+    scratchBeaconRing,
+    fishRunTank,
+    fishRunCenter,
+    fishRunInteractRadius: 4.7,
+    fishRunBeaconRing,
   };
 }

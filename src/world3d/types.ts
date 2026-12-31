@@ -1,8 +1,10 @@
 import type * as THREE from 'three';
 import type { BlackjackTable3D } from './blackjackTable3D';
+import type { FishRunTank3D } from './fishRunTank3D';
 import type { PlinkoBoard3D } from './plinkoBoard3D';
 import type { PokerTable3D } from './pokerTable3D';
 import type { RouletteTable3D } from './rouletteTable3D';
+import type { ScratchKiosk3D } from './scratchKiosk3D';
 import type { SlotMachine3D } from './slotMachine3D';
 
 export type WorldMode =
@@ -17,9 +19,13 @@ export type WorldMode =
   | 'roulette'
   | 'transition_to_plinko'
   | 'plinko'
+  | 'transition_to_scratch'
+  | 'scratch'
+  | 'transition_to_fishrun'
+  | 'fishrun'
   | 'transition_to_explore';
 
-export type GameId = 'poker' | 'blackjack' | 'roulette' | 'slots' | 'plinko';
+export type GameId = 'poker' | 'blackjack' | 'roulette' | 'slots' | 'plinko' | 'scratch' | 'fishrun';
 
 export type InteractZone = GameId | null;
 
@@ -59,7 +65,15 @@ export interface BoxCollider {
 
 export type Collider = CircleCollider | BoxCollider;
 
-export type EntityZone = 'ambient' | 'poker' | 'slots' | 'blackjack' | 'roulette' | 'plinko';
+export type EntityZone =
+  | 'ambient'
+  | 'poker'
+  | 'slots'
+  | 'blackjack'
+  | 'roulette'
+  | 'plinko'
+  | 'scratch'
+  | 'fishrun';
 
 export interface AnimatedEntity {
   zone?: EntityZone;
@@ -111,4 +125,12 @@ export interface LoungeSceneData {
   plinkoCenter: THREE.Vector3;
   plinkoInteractRadius: number;
   plinkoBeaconRing: THREE.Mesh;
+  scratchKiosk: ScratchKiosk3D;
+  scratchCenter: THREE.Vector3;
+  scratchInteractRadius: number;
+  scratchBeaconRing: THREE.Mesh;
+  fishRunTank: FishRunTank3D;
+  fishRunCenter: THREE.Vector3;
+  fishRunInteractRadius: number;
+  fishRunBeaconRing: THREE.Mesh;
 }
