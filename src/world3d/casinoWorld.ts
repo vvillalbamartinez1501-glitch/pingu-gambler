@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
 import { GameEvent, GameState } from '../poker/types';
+import { SpinOutcome } from '../slots/slotsEngine';
 import { buildIcebergLounge } from './loungeEnvironment';
 import { PlayerController } from './playerController';
 import { SeatScreenAnchor } from './pokerTable3D';
-import { LoungeSceneData, WorldMode } from './types';
+import { InteractZone, LoungeSceneData, WorldMode } from './types';
 
 export interface CasinoWorldCallbacks {
   onModeChange: (mode: WorldMode) => void;
-  onProximityChange: (nearPokerTable: boolean) => void;
+  onProximityChange: (zone: InteractZone) => void;
   onSeatAnchorsUpdate?: (anchors: SeatScreenAnchor[]) => void;
+  onSlotLeverPull?: () => void;
 }
 
 export class CasinoWorld {
@@ -23,7 +25,8 @@ export class CasinoWorld {
   private readonly callbacks: CasinoWorldCallbacks;
 
   private mode: WorldMode = 'explore';
-  private isNearPoker = false;
+  private activeZone: InteractZone = null;
+  private returnFromZone: InteractZone = 'poker';
   private animFrameId = 0;
   private clock = new THREE.Clock();
 
@@ -41,6 +44,12 @@ export class CasinoWorld {
   private mouseNormY = 0;
   private smoothParallaxX = 0;
   private smoothParallaxY = 0;
+
+  // Raycaster for interactive 3D slot lever click/drag
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointerNdc = new THREE.Vector2();
+  private readonly shakeVec = new THREE.Vector3();
+  private leverDragStartY: number | null = null;
 
   constructor(
     container: HTMLElement,
@@ -72,15 +81,25 @@ export class CasinoWorld {
     this.renderer.domElement.className = 'casino-canvas';
     this.container.appendChild(this.renderer.domElement);
 
-    // Build lounge with 3D PokerTable synced directly to Web Audio SFX
-    this.lounge = buildIcebergLounge(this.scene, {
-      onCardSlide: () => this.sound.playCardDeal(),
-      onChipLand: () => this.sound.playChipBet(),
-      onCheck: () => this.sound.playCheck(),
-      onFold: () => this.sound.playFold(),
-      onShowdown: () => this.sound.playShowdown(),
-      onWin: () => this.sound.playWin(),
-    });
+    // Build lounge with both PokerTable3D and Glacial Slots 3D synced to Web Audio
+    this.lounge = buildIcebergLounge(
+      this.scene,
+      {
+        onCardSlide: () => this.sound.playCardDeal(),
+        onChipLand: () => this.sound.playChipBet(),
+        onCheck: () => this.sound.playCheck(),
+        onFold: () => this.sound.playFold(),
+        onShowdown: () => this.sound.playShowdown(),
+        onWin: () => this.sound.playWin(),
+      },
+      {
+        onLeverPull: () => this.sound.playLeverPull(),
+        onReelTick: () => this.sound.playReelTick(),
+        onReelStop: (idx) => this.sound.playReelStop(idx),
+        onWin: (tier) => this.sound.playSlotWin(tier),
+        onCoinClatter: (count) => this.sound.playCoinClatter(count),
+      }
+    );
 
     this.player = new PlayerController(this.scene, this.renderer.domElement, {
       onFootstep: () => {
@@ -89,8 +108,11 @@ export class CasinoWorld {
         }
       },
       onInteract: () => {
-        if (this.mode === 'explore' && this.isNearPoker) {
+        if (this.mode !== 'explore') return;
+        if (this.activeZone === 'poker') {
           this.sitAtPokerTable();
+        } else if (this.activeZone === 'slots') {
+          this.focusSlotMachine();
         }
       },
     });
@@ -99,12 +121,18 @@ export class CasinoWorld {
     this.currentLook.copy(this.player.getDesiredCameraState().lookAt);
 
     window.addEventListener('resize', this.handleResize);
-    window.addEventListener('pointermove', this.handlePointerParallax);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    this.renderer.domElement.addEventListener('pointerdown', this.handleCanvasPointerDown);
+    window.addEventListener('pointerup', this.handlePointerUp);
     this.animate();
   }
 
   public getMode(): WorldMode {
     return this.mode;
+  }
+
+  public getActiveZone(): InteractZone {
+    return this.activeZone;
   }
 
   public setTouchMove(x: number, y: number): void {
@@ -115,16 +143,33 @@ export class CasinoWorld {
     this.lounge.pokerTable.syncState(state, event, this.mode === 'poker');
   }
 
+  public triggerSlotSpinAnimation(
+    outcome: SpinOutcome,
+    onFinished: (outcome: SpinOutcome) => void
+  ): void {
+    this.lounge.slotMachine.startSpinAnimation(outcome, onFinished);
+  }
+
+  public interactWithActiveZone(): void {
+    if (this.mode !== 'explore') return;
+    if (this.activeZone === 'poker') {
+      this.sitAtPokerTable();
+    } else if (this.activeZone === 'slots') {
+      this.focusSlotMachine();
+    }
+  }
+
   public sitAtPokerTable(): void {
     if (this.mode !== 'explore') return;
     this.sound.unlock();
     this.sound.playChipBet();
 
+    this.returnFromZone = 'poker';
     this.mode = 'transition_to_poker';
     this.player.clearInputs();
     this.player.setNearInteractable(false);
-    this.isNearPoker = false;
-    this.callbacks.onProximityChange(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
 
     this.transitionProgress = 0;
     this.transitionDuration = 0.85;
@@ -133,7 +178,6 @@ export class CasinoWorld {
     this.camTargetPos.copy(this.lounge.pokerCameraPos);
     this.camTargetLook.copy(this.lounge.pokerCameraLookAt);
 
-    // Hide our 3D body so we sit cleanly in first-person eye view
     this.player.setVisible(false);
     this.lounge.beaconRing.visible = false;
     this.lounge.pokerTable.setPlayerSeated(true);
@@ -141,17 +185,59 @@ export class CasinoWorld {
     this.callbacks.onModeChange(this.mode);
   }
 
-  public standUpFromPokerTable(): void {
-    if (this.mode !== 'poker' && this.mode !== 'transition_to_poker') return;
+  public focusSlotMachine(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'slots';
+    this.mode = 'transition_to_slots';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.8;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(this.lounge.slotsCameraPos);
+    this.camTargetLook.copy(this.lounge.slotsCameraLookAt);
+
+    this.player.setVisible(false);
+    this.lounge.slotsBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
+  public standUpToExplore(): void {
+    if (
+      this.mode !== 'poker' &&
+      this.mode !== 'transition_to_poker' &&
+      this.mode !== 'slots' &&
+      this.mode !== 'transition_to_slots'
+    ) {
+      return;
+    }
     this.sound.playFootstep();
 
     this.mode = 'transition_to_explore';
     this.lounge.pokerTable.setPlayerSeated(false);
-    this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
-    this.player.cameraYaw = 0;
-    this.player.cameraPitch = 0.34;
+    this.renderer.domElement.style.cursor = '';
+
+    if (this.returnFromZone === 'slots') {
+      this.player.placeStandingAt(this.lounge.slotsStandPos, Math.PI / 2);
+      this.player.cameraYaw = -Math.PI / 2;
+      this.player.cameraPitch = 0.32;
+      this.lounge.slotsBeaconRing.visible = true;
+    } else {
+      this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
+      this.player.cameraYaw = 0;
+      this.player.cameraPitch = 0.34;
+      this.lounge.beaconRing.visible = true;
+    }
+
     this.player.setVisible(true);
-    this.lounge.beaconRing.visible = true;
 
     const desired = this.player.getDesiredCameraState();
     this.transitionProgress = 0;
@@ -164,12 +250,50 @@ export class CasinoWorld {
     this.callbacks.onModeChange(this.mode);
   }
 
-  private handlePointerParallax = (e: PointerEvent): void => {
-    if (this.mode !== 'poker') return;
+  private raycastLever(clientX: number, clientY: number): boolean {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.lounge.slotMachine.leverHitTargets, false);
+    return hits.length > 0;
+  }
+
+  private handleCanvasPointerDown = (e: PointerEvent): void => {
+    if (this.mode !== 'slots' || e.button !== 0) return;
+    if (this.raycastLever(e.clientX, e.clientY)) {
+      this.leverDragStartY = e.clientY;
+    }
+  };
+
+  private handlePointerMove = (e: PointerEvent): void => {
     const w = window.innerWidth || 1;
     const h = window.innerHeight || 1;
-    this.mouseNormX = (e.clientX / w - 0.5) * 2; // -1..1
-    this.mouseNormY = (e.clientY / h - 0.5) * 2; // -1..1
+    this.mouseNormX = (e.clientX / w - 0.5) * 2;
+    this.mouseNormY = (e.clientY / h - 0.5) * 2;
+
+    if (this.mode === 'slots') {
+      if (this.leverDragStartY !== null) {
+        if (e.clientY - this.leverDragStartY > 24) {
+          this.leverDragStartY = null;
+          this.callbacks.onSlotLeverPull?.();
+        }
+        return;
+      }
+      const hoveringLever = this.raycastLever(e.clientX, e.clientY);
+      this.renderer.domElement.style.cursor = hoveringLever ? 'pointer' : 'default';
+    }
+  };
+
+  private handlePointerUp = (e: PointerEvent): void => {
+    if (this.mode === 'slots' && this.leverDragStartY !== null) {
+      const dragged = Math.abs(e.clientY - this.leverDragStartY);
+      this.leverDragStartY = null;
+      // Direct click on the 3D lever triggers a pull too!
+      if (dragged <= 24) {
+        this.callbacks.onSlotLeverPull?.();
+      }
+    }
   };
 
   private handleResize = (): void => {
@@ -203,14 +327,25 @@ export class CasinoWorld {
       );
       this.currentLook.copy(this.player.getDesiredCameraState().lookAt);
 
-      const dist = this.player.position.distanceTo(this.lounge.pokerTableCenter);
-      const near = dist <= this.lounge.pokerInteractRadius;
-      if (near !== this.isNearPoker) {
-        this.isNearPoker = near;
-        this.player.setNearInteractable(near);
-        this.callbacks.onProximityChange(near);
+      const distPoker = this.player.position.distanceTo(this.lounge.pokerTableCenter);
+      const distSlots = this.player.position.distanceTo(this.lounge.slotsCenter);
+      let nextZone: InteractZone = null;
+      if (distSlots <= this.lounge.slotsInteractRadius) {
+        nextZone = 'slots';
+      } else if (distPoker <= this.lounge.pokerInteractRadius) {
+        nextZone = 'poker';
       }
-    } else if (this.mode === 'transition_to_poker' || this.mode === 'transition_to_explore') {
+
+      if (nextZone !== this.activeZone) {
+        this.activeZone = nextZone;
+        this.player.setNearInteractable(nextZone !== null);
+        this.callbacks.onProximityChange(nextZone);
+      }
+    } else if (
+      this.mode === 'transition_to_poker' ||
+      this.mode === 'transition_to_slots' ||
+      this.mode === 'transition_to_explore'
+    ) {
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);
       const eased = this.easeInOutCubic(this.transitionProgress);
 
@@ -221,6 +356,8 @@ export class CasinoWorld {
       if (this.transitionProgress >= 1) {
         if (this.mode === 'transition_to_poker') {
           this.mode = 'poker';
+        } else if (this.mode === 'transition_to_slots') {
+          this.mode = 'slots';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -228,7 +365,6 @@ export class CasinoWorld {
         this.callbacks.onModeChange(this.mode);
       }
     } else if (this.mode === 'poker') {
-      // Smooth first-person mouse parallax + subtle natural breathing
       const damp = 1 - Math.exp(-dt * 6.0);
       this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
       this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
@@ -246,7 +382,6 @@ export class CasinoWorld {
       );
       this.camera.lookAt(this.currentLook);
 
-      // Update projected 2D screen positions for diegetic rival nameplates
       if (this.callbacks.onSeatAnchorsUpdate) {
         const anchors = this.lounge.pokerTable.getProjectedSeatAnchors(
           this.camera,
@@ -255,6 +390,20 @@ export class CasinoWorld {
         );
         this.callbacks.onSeatAnchorsUpdate(anchors);
       }
+    } else if (this.mode === 'slots') {
+      // Full-screen Glacial Slots focus with subtle camera shake on Big Win / Jackpot
+      this.lounge.slotMachine.getCameraShakeOffset(this.shakeVec);
+      this.camera.position.set(
+        this.lounge.slotsCameraPos.x,
+        this.lounge.slotsCameraPos.y + Math.sin(elapsed * 0.9) * 0.006 + this.shakeVec.y,
+        this.lounge.slotsCameraPos.z + this.shakeVec.x
+      );
+      this.currentLook.set(
+        this.lounge.slotsCameraLookAt.x,
+        this.lounge.slotsCameraLookAt.y + this.shakeVec.y * 0.6,
+        this.lounge.slotsCameraLookAt.z + this.shakeVec.x * 0.6
+      );
+      this.camera.lookAt(this.currentLook);
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -263,7 +412,9 @@ export class CasinoWorld {
   public dispose(): void {
     cancelAnimationFrame(this.animFrameId);
     window.removeEventListener('resize', this.handleResize);
-    window.removeEventListener('pointermove', this.handlePointerParallax);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    this.renderer.domElement.removeEventListener('pointerdown', this.handleCanvasPointerDown);
+    window.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.dispose();
   }
 }

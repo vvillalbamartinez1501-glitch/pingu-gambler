@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createPenguin3D } from './penguinMesh';
 import { PokerTable3D, PokerTable3DAudioHooks } from './pokerTable3D';
+import { SlotMachine3D, SlotMachineAudioHooks } from './slotMachine3D';
 import { AnimatedEntity, Collider, LoungeSceneData } from './types';
 
 function createMarbleIceTexture(): THREE.CanvasTexture {
@@ -68,7 +69,8 @@ function createSnowParticleTexture(): THREE.CanvasTexture {
 
 export function buildIcebergLounge(
   scene: THREE.Scene,
-  pokerAudioHooks: PokerTable3DAudioHooks = {}
+  pokerAudioHooks: PokerTable3DAudioHooks = {},
+  slotAudioHooks: SlotMachineAudioHooks = {}
 ): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
@@ -463,49 +465,49 @@ export function buildIcebergLounge(
   scene.add(barGroup);
   colliders.push({ kind: 'circle', x: -9.2, z: -5.8, radius: 3.15 });
 
-  // ===== 7. Decorative Standby Slot Machines (East Side) =====
-  const slotsGroup = new THREE.Group();
-  slotsGroup.position.set(10.0, 0, -2.6);
-  slotsGroup.rotation.y = -Math.PI / 2.2;
+  // ===== 7. Interactive Glacial Slots Bank (East Side) =====
+  const slotsCenter = new THREE.Vector3(10.2, 0, -2.2);
+  const slotsBank = new THREE.Group();
+  slotsBank.position.copy(slotsCenter);
+  slotsBank.rotation.y = -Math.PI / 2;
 
-  for (let i = 0; i < 4; i++) {
-    const cabinet = new THREE.Group();
-    cabinet.position.set((i - 1.5) * 1.38, 0, 0);
+  // Flanking decorative Glacial Slots cabinets + Hero interactive center machine
+  const leftSlot = new SlotMachine3D({}, false);
+  leftSlot.group.position.set(-1.55, 0, 0);
+  const heroSlot = new SlotMachine3D(slotAudioHooks, true);
+  heroSlot.group.position.set(0, 0, 0);
+  const rightSlot = new SlotMachine3D({}, false);
+  rightSlot.group.position.set(1.55, 0, 0);
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.05, 0.85), matDarkWood);
-    body.position.y = 1.025;
-    body.castShadow = true;
-    cabinet.add(body);
+  slotsBank.add(leftSlot.group, heroSlot.group, rightSlot.group);
+  scene.add(slotsBank);
+  colliders.push({ kind: 'box', minX: 9.45, maxX: 11.1, minZ: -4.55, maxZ: 0.15 });
 
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.9), matBrass);
-    trim.position.y = 2.06;
-    cabinet.add(trim);
+  // Glowing cyan/gold floor beacon ring inviting player to Glacial Slots
+  const slotsBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  slotsBeaconRing.rotation.x = -Math.PI / 2;
+  slotsBeaconRing.position.set(8.45, 0.02, -2.2);
+  scene.add(slotsBeaconRing);
 
-    // Dim standby screen
-    const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.76, 0.56),
-      new THREE.MeshStandardMaterial({
-        color: 0x0ea5e9,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.48,
-        roughness: 0.15,
-      })
-    );
-    screen.position.set(0, 1.42, 0.435);
-    cabinet.add(screen);
-
-    // Classic lever arm
-    const leverRod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.42, 8), matBrass);
-    leverRod.position.set(0.58, 1.35, 0.12);
-    leverRod.rotation.z = -0.3;
-    const leverKnob = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), matAmberBulb);
-    leverKnob.position.set(0.65, 1.55, 0.12);
-    cabinet.add(leverRod, leverKnob);
-
-    slotsGroup.add(cabinet);
-  }
-  scene.add(slotsGroup);
-  colliders.push({ kind: 'circle', x: 10.0, z: -2.6, radius: 2.9 });
+  animatedEntities.push({
+    update: (elapsed, dt) => {
+      leftSlot.update(elapsed + 1.1, dt);
+      heroSlot.update(elapsed, dt);
+      rightSlot.update(elapsed + 2.3, dt);
+      const s = 1 + Math.sin(elapsed * 3.0 + 1.2) * 0.07;
+      slotsBeaconRing.scale.set(s, s, 1);
+      (slotsBeaconRing.material as THREE.MeshBasicMaterial).opacity =
+        0.42 + Math.sin(elapsed * 3.0 + 1.2) * 0.22;
+    },
+  });
 
   // ===== 8. Lounge Sofas & Ice Coffee Tables (South-West & South-East) =====
   const sofaZones = [
@@ -579,5 +581,13 @@ export function buildIcebergLounge(
     pokerCameraPos: new THREE.Vector3(0, 2.22, 3.42),
     pokerCameraLookAt: new THREE.Vector3(0, 1.16, -0.62),
     beaconRing,
+    slotMachine: heroSlot,
+    slotsCenter,
+    slotsInteractRadius: 4.3,
+    slotsStandPos: new THREE.Vector3(7.9, 0, -2.2),
+    // Full-screen focus camera right in front of the hero Glacial Slots machine
+    slotsCameraPos: new THREE.Vector3(7.55, 1.56, -2.2),
+    slotsCameraLookAt: new THREE.Vector3(10.1, 1.48, -2.2),
+    slotsBeaconRing,
   };
 }
