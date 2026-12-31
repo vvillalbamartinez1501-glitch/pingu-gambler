@@ -8,9 +8,10 @@
 
 ## 🧊 Juegos y Zonas del Club 3D
 
-### 1. Salón Navegable ("Iceberg Lounge")
+### 1. Salón Navegable ("Iceberg Lounge") & Pingüinos Chibi Vinyl 3D
 - Salón octogonal en **Three.js** con suelos de mármol/hielo reflectante, columnas talladas en escarcha, niebla atmosférica (`FogExp2`), sombras suaves (`PCFSoftShadowMap`), barra de bar ártica con pingüino bartender animado y ventanales panorámicos con **auroras boreales y nieve**.
-- Avatar de pingüino en tercera persona con animación procedural (*waddle*), cámara orbital suave y colisiones.
+- **Estética Chibi Vinyl / Juguete Ártico (`PenguinChibiBuilder`):** Todos los pingüinos (jugador VIP, rivales, crupieres y NPCs del salón) usan cuerpos redondeados de vinilo mate/satinado (~1,000–1,800 triángulos con geometrías y materiales compartidos), vientre crema, aletas y patitas cortas ámbar, ojos brillantes tipo botón con micro-parpadeo, rubor sutil, pico articulado y accesorios modulares (visera verde translúcida y chaleco de crupier, sombrero de copa con cinta dorada, monóculo, gafas redondas, chalecos de tweed, bufandas y gorros de club).
+- Avatar de pingüino VIP en tercera persona con animación procedural (*waddle* y respiración en reposo), cámara orbital suave y colisiones.
 
 ### 2. Mesa VIP de Póker 3D — Centro (Primera Persona)
 - Vista en primera persona con **parallax de ratón**, **4 pingüinos rivales 3D únicos** con gestos en tiempo real, cartas 3D animadas en arco, pilas de fichas físicas y motor completo de **Texas Hold'em** (ciegas rotativas, *side pots*, *split pots*, evaluador exacto de 7 cartas).
@@ -60,7 +61,7 @@
 
 ```text
 src/
-├── world3d/           # Three.js: Iceberg Lounge, PokerTable3D, SlotMachine3D, BlackjackTable3D, RouletteTable3D, PlinkoBoard3D, PenguinModel, CardMesh, ChipStack3D
+├── world3d/           # Three.js: Iceberg Lounge, PokerTable3D, SlotMachine3D, BlackjackTable3D, RouletteTable3D, PlinkoBoard3D, PenguinChibiBuilder, PenguinModel, CardMesh, ChipStack3D
 ├── poker/             # Motor Texas Hold'em + tests
 ├── slots/             # Motor Glacial Slots + tests
 ├── blackjack/         # Motor Blackjack (6 barajas) + tests
