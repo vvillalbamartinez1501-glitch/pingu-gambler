@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
+import { Boxes3DAudioHooks, BoxesTable3D } from './boxesTable3D';
 import { Dice3DAudioHooks, DiceTable3D } from './diceTable3D';
 import { FishRun3DAudioHooks, FishRunTank3D } from './fishRunTank3D';
 import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
@@ -87,7 +88,8 @@ export function buildIcebergLounge(
   fishRunAudioHooks: FishRun3DAudioHooks = {},
   diceAudioHooks: Dice3DAudioHooks = {},
   minesAudioHooks: MinesTableAudioHooks = {},
-  golfDartsAudioHooks: GolfDarts3DAudioHooks = {}
+  golfDartsAudioHooks: GolfDarts3DAudioHooks = {},
+  boxesAudioHooks: Boxes3DAudioHooks = {}
 ): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
@@ -811,6 +813,35 @@ export function buildIcebergLounge(
     },
   });
 
+  // ===== 8i. Glacial Boxes 3D Surprise Showcase (South) =====
+  const boxesCenter = new THREE.Vector3(0.0, 0, 11.2);
+  const boxesTable = new BoxesTable3D(boxesAudioHooks);
+  boxesTable.group.position.copy(boxesCenter);
+  boxesTable.group.rotation.y = Math.PI;
+  scene.add(boxesTable.group);
+  colliders.push({ kind: 'circle', x: boxesCenter.x, z: boxesCenter.z, radius: 1.95 });
+
+  const bxStandWorld = boxesTable.getStandPosWorld().pos;
+  const boxesBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0xf5b841,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  boxesBeaconRing.rotation.x = -Math.PI / 2;
+  boxesBeaconRing.position.set(bxStandWorld.x, 0.02, bxStandWorld.z);
+  scene.add(boxesBeaconRing);
+
+  animatedEntities.push({
+    zone: 'boxes',
+    update: (elapsed, dt) => {
+      boxesTable.update(elapsed, dt);
+    },
+  });
+
   // ===== 9. Roaming Ambient Penguin Guests & Beacon Pulse =====
   const guest1 = createPenguin3D('bowtie', { scale: 0.92 });
   scene.add(guest1.group);
@@ -830,6 +861,7 @@ export function buildIcebergLounge(
     { ring: diceBeaconRing, phase: 7.4 },
     { ring: minesBeaconRing, phase: 8.2 },
     { ring: golfDartsBeaconRing, phase: 9.0 },
+    { ring: boxesBeaconRing, phase: 9.8 },
   ];
 
   animatedEntities.push({
@@ -931,5 +963,9 @@ export function buildIcebergLounge(
     golfDartsCenter,
     golfDartsInteractRadius: 4.7,
     golfDartsBeaconRing,
+    boxesTable,
+    boxesCenter,
+    boxesInteractRadius: 4.4,
+    boxesBeaconRing,
   };
 }

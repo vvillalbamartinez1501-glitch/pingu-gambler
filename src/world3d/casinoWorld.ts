@@ -11,6 +11,7 @@ import {
   PlinkoPegHitEvent,
 } from '../plinko/plinkoEngine';
 import { GameEvent, GameState } from '../poker/types';
+import { PrecisionMode, ShotResult } from '../precision/precisionTargetEngine';
 import { PlacedBet, RouletteBetSpot, RouletteNpcSeat, RouletteSpinResult } from '../roulette/rouletteEngine';
 import { ScratchTicket, ScratchTierId, ScratchWinTier } from '../scratch/scratchEngine';
 import { SpinOutcome } from '../slots/slotsEngine';
@@ -93,6 +94,9 @@ export class CasinoWorld {
   private rouletteFocus: RouletteCameraFocus = 'table';
   private rouletteCamPos = new THREE.Vector3();
   private rouletteCamLook = new THREE.Vector3();
+  private golfDartsMode: PrecisionMode = 'golf';
+  private golfDartsCamPos = new THREE.Vector3();
+  private golfDartsCamLook = new THREE.Vector3();
   private lastHoveredSpotId: string | null = null;
   private scratchPointerId: number | null = null;
   private scratchDragging = false;
@@ -179,7 +183,14 @@ export class CasinoWorld {
         onWin: (tier) => this.sound.playDiceResult(true, tier),
         onLose: () => this.sound.playDiceResult(false),
       },
-      {}
+      {},
+      {
+        onGolfPutt: (power) => this.sound.playGolfPutt(power),
+        onGolfCupDrop: () => this.sound.playGolfCupDrop(),
+        onDartThrow: () => this.sound.playDartThrow(),
+        onDartImpact: (isHit) => this.sound.playDartImpact(isHit),
+        onResultChord: (mult) => this.sound.playPrecisionResult(mult),
+      }
     );
 
     // Adaptive performance manager (auto-scales DPR / shadow cadence if a PC struggles)
@@ -370,6 +381,9 @@ export class CasinoWorld {
     for (const c of this.lounge.minesTable.getNpcChairWorldPositions()) {
       candidates.push({ game: 'mines', gameLabel: 'Mines', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
     }
+    for (const c of this.lounge.golfDartsZone.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'golfdarts', gameLabel: 'Golf & Darts', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
+    }
 
     let best: WorldChairTarget | null = null;
     let bestDist = 2.65;
@@ -485,6 +499,8 @@ export class CasinoWorld {
       this.focusDiceTable();
     } else if (this.activeZone === 'mines') {
       this.focusMinesTable();
+    } else if (this.activeZone === 'golfdarts') {
+      this.focusGolfDartsZone();
     }
   }
 
@@ -513,6 +529,69 @@ export class CasinoWorld {
     changedIndex?: number
   ): void {
     this.lounge.minesTable.syncState(state, event, changedIndex);
+  }
+
+  public setGolfDartsMode(mode: PrecisionMode): void {
+    this.golfDartsMode = mode;
+    this.lounge.golfDartsZone.setActiveMode(mode);
+  }
+
+  public setGolfDartsAimPreview(
+    aimX: number,
+    aimY: number,
+    power: number,
+    isCharging: boolean
+  ): void {
+    this.lounge.golfDartsZone.setAimPreview(aimX, aimY, power, isCharging);
+  }
+
+  public launchGolfDartsShot(result: ShotResult, onImpact: () => void): void {
+    this.lounge.golfDartsZone.launchShot(result, onImpact);
+  }
+
+  public clearGolfDartsRoundVisuals(): void {
+    this.lounge.golfDartsZone.clearRoundVisuals();
+  }
+
+  public isGolfDartsShotInFlight(): boolean {
+    return this.lounge.golfDartsZone.isShotInFlight();
+  }
+
+  public getGolfDartsNpcSeats() {
+    return this.lounge.golfDartsZone.getNpcSeats();
+  }
+
+  public setGolfDartsNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    return this.lounge.golfDartsZone.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public focusGolfDartsZone(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'golfdarts';
+    this.mode = 'transition_to_golfdarts';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.golfDartsZone.getCameraWorld(this.golfDartsMode);
+    this.golfDartsCamPos.copy(cam.pos);
+    this.golfDartsCamLook.copy(cam.lookAt);
+
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.82;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.golfDartsBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
   }
 
   public sitAtPokerTable(): void {
@@ -771,7 +850,9 @@ export class CasinoWorld {
       this.mode !== 'dice' &&
       this.mode !== 'transition_to_dice' &&
       this.mode !== 'mines' &&
-      this.mode !== 'transition_to_mines'
+      this.mode !== 'transition_to_mines' &&
+      this.mode !== 'golfdarts' &&
+      this.mode !== 'transition_to_golfdarts'
     ) {
       return;
     }
@@ -833,6 +914,12 @@ export class CasinoWorld {
       this.player.cameraYaw = stand.yaw + Math.PI;
       this.player.cameraPitch = 0.32;
       this.lounge.minesBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'golfdarts') {
+      const stand = this.lounge.golfDartsZone.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.yaw);
+      this.player.cameraYaw = stand.yaw + Math.PI;
+      this.player.cameraPitch = 0.32;
+      this.lounge.golfDartsBeaconRing.visible = true;
     } else {
       this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
       this.player.cameraYaw = 0;
@@ -1126,6 +1213,7 @@ export class CasinoWorld {
       const distFr = this.player.position.distanceTo(this.lounge.fishRunCenter);
       const distDice = this.player.position.distanceTo(this.lounge.diceCenter);
       const distMines = this.player.position.distanceTo(this.lounge.minesCenter);
+      const distGolfDarts = this.player.position.distanceTo(this.lounge.golfDartsCenter);
       let nextZone: InteractZone = null;
       if (distSlots <= this.lounge.slotsInteractRadius) {
         nextZone = 'slots';
@@ -1143,6 +1231,8 @@ export class CasinoWorld {
         nextZone = 'dice';
       } else if (distMines <= this.lounge.minesInteractRadius) {
         nextZone = 'mines';
+      } else if (distGolfDarts <= this.lounge.golfDartsInteractRadius) {
+        nextZone = 'golfdarts';
       } else if (distPoker <= this.lounge.pokerInteractRadius) {
         nextZone = 'poker';
       }
@@ -1184,6 +1274,7 @@ export class CasinoWorld {
       this.mode === 'transition_to_fishrun' ||
       this.mode === 'transition_to_dice' ||
       this.mode === 'transition_to_mines' ||
+      this.mode === 'transition_to_golfdarts' ||
       this.mode === 'transition_to_explore'
     ) {
       this.chairHighlightRing.visible = false;
@@ -1213,6 +1304,8 @@ export class CasinoWorld {
           this.mode = 'dice';
         } else if (this.mode === 'transition_to_mines') {
           this.mode = 'mines';
+        } else if (this.mode === 'transition_to_golfdarts') {
+          this.mode = 'golfdarts';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -1399,6 +1492,32 @@ export class CasinoWorld {
         base.lookAt.x + rightX * this.smoothParallaxX * 0.14 + this.shakeVec.x * 0.5,
         base.lookAt.y - this.smoothParallaxY * 0.06 + this.shakeVec.y * 0.5,
         base.lookAt.z + rightZ * this.smoothParallaxX * 0.14 + this.shakeVec.z * 0.5
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'golfdarts') {
+      // Smoothly lerp between Golf (elevated putting view) and Darts (frontal target view) with subtle mouse parallax
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const target = this.lounge.golfDartsZone.getCameraWorld(this.golfDartsMode);
+      const camAlpha = 1 - Math.exp(-dt * 5.2);
+      this.golfDartsCamPos.lerp(target.pos, camAlpha);
+      this.golfDartsCamLook.lerp(target.lookAt, camAlpha);
+
+      const rotY = this.lounge.golfDartsZone.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+
+      this.camera.position.set(
+        this.golfDartsCamPos.x + rightX * this.smoothParallaxX * 0.1,
+        this.golfDartsCamPos.y - this.smoothParallaxY * 0.05 + Math.sin(elapsed * 0.72) * 0.008,
+        this.golfDartsCamPos.z + rightZ * this.smoothParallaxX * 0.1
+      );
+      this.currentLook.set(
+        this.golfDartsCamLook.x + rightX * this.smoothParallaxX * 0.18,
+        this.golfDartsCamLook.y - this.smoothParallaxY * 0.08,
+        this.golfDartsCamLook.z + rightZ * this.smoothParallaxX * 0.18
       );
       this.camera.lookAt(this.currentLook);
     }
