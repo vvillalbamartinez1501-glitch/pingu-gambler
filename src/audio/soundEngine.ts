@@ -861,4 +861,617 @@ export class SoundEngine {
       this.playCoinClatter(6);
     }
   }
+
+  /** Crisp putter strike + soft icy roll glide for Glacial Golf */
+  public playGolfPutt(power = 0.5): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const p = Math.max(0.15, Math.min(1, power));
+
+    // 1. Putter head strike (wood/metal click)
+    const click = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    click.type = 'triangle';
+    click.frequency.setValueAtTime(520 + p * 260, now);
+    click.frequency.exponentialRampToValueAtTime(165, now + 0.055);
+
+    clickGain.gain.setValueAtTime(0.001, now);
+    clickGain.gain.linearRampToValueAtTime(0.13 + p * 0.06, now + 0.005);
+    clickGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+
+    click.connect(clickGain);
+    clickGain.connect(ctx.destination);
+    click.start(now);
+    click.stop(now + 0.07);
+
+    // 2. Soft frosted green rolling hiss
+    const dur = 0.45 + p * 0.35;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const t = i / bufferSize;
+      const env = Math.sin(Math.min(1, t * 5) * (Math.PI / 2)) * Math.pow(1 - t, 1.4);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(920 + p * 380, now + 0.03);
+    bp.frequency.exponentialRampToValueAtTime(360, now + dur);
+    bp.Q.value = 1.6;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.045, now + 0.03);
+    nGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now + 0.03);
+  }
+
+  /** Satisfying hollow cup rattle when the golf ball drops into the hole */
+  public playGolfCupDrop(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const taps = [
+      { delay: 0, freq: 380, vol: 0.14 },
+      { delay: 0.065, freq: 520, vol: 0.11 },
+      { delay: 0.125, freq: 310, vol: 0.09 },
+    ];
+    for (const tap of taps) {
+      const t = now + tap.delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(tap.freq, t);
+      osc.frequency.exponentialRampToValueAtTime(tap.freq * 0.55, t + 0.07);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(tap.vol, t + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.085);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.09);
+    }
+  }
+
+  /** Fast aerodynamic whistle/whoosh when launching a 3D dart */
+  public playDartThrow(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.22;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const t = i / bufferSize;
+      const env = Math.sin(t * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1900, now);
+    bp.frequency.exponentialRampToValueAtTime(680, now + dur);
+    bp.Q.value = 2.6;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+  }
+
+  /** Dry board thud when a dart sticks cleanly into the target */
+  public playDartImpact(isScoringHit: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isScoringHit ? 240 : 155, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.075);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(isScoringHit ? 0.19 : 0.13, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  /** Musical chord proportional to the precision multiplier (0x..15x) */
+  public playPrecisionResult(multiplier: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (multiplier <= 0) {
+      [277.18, 207.65].forEach((freq, idx) => {
+        const t = now + idx * 0.09;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.92, t + 0.16);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.06, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.19);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.21);
+      });
+      return;
+    }
+
+    let notes: number[];
+    let coinCount = 0;
+    if (multiplier >= 15) {
+      notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+      coinCount = 9;
+    } else if (multiplier >= 5) {
+      notes = [523.25, 659.25, 783.99, 1046.5];
+      coinCount = 5;
+    } else if (multiplier >= 2.5) {
+      notes = [440.0, 554.37, 659.25, 880.0];
+      coinCount = 3;
+    } else if (multiplier >= 1.2) {
+      notes = [440.0, 554.37, 659.25];
+      coinCount = 0;
+    } else {
+      notes = [392.0, 493.88];
+      coinCount = 0;
+    }
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = multiplier >= 2.5 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(multiplier >= 15 ? 0.11 : 0.08, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.44);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.46);
+    });
+
+    if (coinCount > 0) {
+      this.playCoinClatter(coinCount);
+    }
+  }
+
+  /** Subtle crisp mechanical tick for Glacial Dice slider & rolling readout */
+  public playDiceSliderTick(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1250 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.025);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.04, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.032);
+  }
+
+  /** Crisp whoosh-snap when launching the 3D Glacial Die */
+  public playDiceLaunch(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.14);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.08, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  /** Tactile frosted-crystal bounce thud on the Glacial Dice felt mat */
+  public playDiceBounce(intensity = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const amp = Math.max(0.2, Math.min(1, intensity));
+
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(165 + amp * 55, now);
+    thump.frequency.exponentialRampToValueAtTime(52, now + 0.085);
+
+    thumpGain.gain.setValueAtTime(0.001, now);
+    thumpGain.gain.linearRampToValueAtTime(0.14 * amp, now + 0.008);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.095);
+
+    thump.connect(thumpGain);
+    thumpGain.connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.1);
+  }
+
+  /** Glacial Dice win/loss resolution chord */
+  public playDiceResult(won: boolean, tier: 'small' | 'big' | 'jackpot' = 'small'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (won) {
+      const notes =
+        tier === 'jackpot'
+          ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+          : tier === 'big'
+          ? [523.25, 659.25, 783.99, 1046.5]
+          : [440.0, 554.37, 659.25];
+
+      notes.forEach((freq, idx) => {
+        const t = now + idx * 0.048;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = tier === 'small' ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(tier === 'jackpot' ? 0.1 : 0.075, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.42);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.45);
+      });
+
+      if (tier !== 'small') {
+        this.playCoinClatter(tier === 'jackpot' ? 8 : 4);
+      }
+    } else {
+      [293.66, 220.0].forEach((freq, idx) => {
+        const t = now + idx * 0.095;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.92, t + 0.16);
+
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.06, t + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.22);
+      });
+    }
+  }
+
+  /** Crisp glacial ice tile click when selecting a block in Glacial Mines */
+  public playMinesIceClick(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1680 + Math.random() * 180, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.045);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  /** Ascending crystalline ding for each safe gem revealed in Glacial Mines */
+  public playMinesSafeDing(revealedCount: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const semitones = Math.min(20, Math.max(0, revealedCount - 1));
+    const baseFreq = 523.25 * Math.pow(2, semitones / 12);
+
+    [1, 1.5].forEach((mult, idx) => {
+      const t = now + idx * 0.032;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(baseFreq * mult, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.11 : 0.055, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.36);
+    });
+  }
+
+  /** Deep sub boom + icy shard burst when detonating a hidden mine */
+  public playMinesExplosion(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(32, now + 0.42);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420, now);
+    lp.frequency.exponentialRampToValueAtTime(85, now + 0.42);
+
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.28, now + 0.015);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.46);
+
+    sub.connect(lp);
+    lp.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.48);
+
+    const dur = 0.34;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.pow(1 - i / bufferSize, 1.8);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1200, now);
+    bp.frequency.exponentialRampToValueAtTime(280, now + dur);
+    bp.Q.value = 0.85;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.22, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+  }
+
+  /** Clean triumphant chord on Glacial Mines Cash Out */
+  public playMinesCashOut(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    chord.forEach((freq, idx) => {
+      const t = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx < 3 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.09, t + 0.016);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.52);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.55);
+    });
+
+    this.playCoinClatter(5);
+  }
+
+  /** Smooth ascending aquatic sonar/bubble pulse synchronized with Dolphin Crash multiplier */
+  public playDolphinPulse(multiplier: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const clampedMult = Math.max(1, Math.min(25, multiplier));
+    const logProgress = Math.log2(clampedMult) / Math.log2(25); // 0..1
+    const baseFreq = 260 + logProgress * 660;
+
+    // Gentle aquatic bubble pop
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq * 0.88, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.24, now + 0.085);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055 + logProgress * 0.025, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.13);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+
+    // Subtle crystalline overtone at higher multipliers (>= 2.0x)
+    if (clampedMult >= 2.0) {
+      const shimmer = ctx.createOscillator();
+      const sGain = ctx.createGain();
+      shimmer.type = 'triangle';
+      shimmer.frequency.setValueAtTime(baseFreq * 1.5, now + 0.015);
+      sGain.gain.setValueAtTime(0.001, now + 0.015);
+      sGain.gain.linearRampToValueAtTime(0.028, now + 0.03);
+      sGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+      shimmer.connect(sGain);
+      sGain.connect(ctx.destination);
+      shimmer.start(now + 0.015);
+      shimmer.stop(now + 0.17);
+    }
+  }
+
+  /** Clean, satisfying cash-register chime + bright harmonic chord on Dolphin Cash Out */
+  public playDolphinCashOut(multiplier: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const isBig = multiplier >= 3.0;
+    const isMega = multiplier >= 8.0;
+
+    // Crisp metallic register bell
+    const bell = ctx.createOscillator();
+    const bellGain = ctx.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(isMega ? 2093 : 1760, now);
+    bellGain.gain.setValueAtTime(0.001, now);
+    bellGain.gain.linearRampToValueAtTime(0.095, now + 0.008);
+    bellGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+    bell.connect(bellGain);
+    bellGain.connect(ctx.destination);
+    bell.start(now);
+    bell.stop(now + 0.3);
+
+    // Uplifting harmonic chord
+    const notes = isMega
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+      : isBig
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      : [523.25, 659.25, 783.99, 1046.5];
+
+    notes.forEach((freq, idx) => {
+      const t = now + 0.03 + idx * 0.042;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.085, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.48);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.5);
+    });
+
+    this.playCoinClatter(isMega ? 8 : isBig ? 5 : 3);
+  }
+
+  /** Deep splash + abyssal downward sweep when the dolphin crashes / dives away */
+  public playDolphinCrash(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Deep descending sub-bass dive
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(195, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.48);
+
+    const subFilter = ctx.createBiquadFilter();
+    subFilter.type = 'lowpass';
+    subFilter.frequency.setValueAtTime(480, now);
+    subFilter.frequency.exponentialRampToValueAtTime(110, now + 0.48);
+
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.16, now + 0.025);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.52);
+
+    sub.connect(subFilter);
+    subFilter.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.55);
+
+    // 2. Filtered white-noise water splash burst
+    const dur = 0.52;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const t = i / bufferSize;
+      const env = Math.pow(1 - t, 1.45) * (0.65 + 0.35 * Math.sin(t * 28));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, now);
+    bp.frequency.exponentialRampToValueAtTime(280, now + dur);
+    bp.Q.value = 1.1;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.24, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+  }
 }
