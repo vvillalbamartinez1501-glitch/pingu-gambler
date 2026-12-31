@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createPenguin3D, Penguin3DAccessory } from './penguinMesh';
+import { createPenguin3D } from './penguinMesh';
+import { PokerTable3D, PokerTable3DAudioHooks } from './pokerTable3D';
 import { AnimatedEntity, Collider, LoungeSceneData } from './types';
 
 function createMarbleIceTexture(): THREE.CanvasTexture {
@@ -65,72 +66,10 @@ function createSnowParticleTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas);
 }
 
-function createChipStack(
-  x: number,
-  y: number,
-  z: number,
-  count: number,
-  color: number
-): THREE.Group {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.3,
-    metalness: 0.45,
-  });
-  const chipGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.028, 14);
-  for (let i = 0; i < count; i++) {
-    const chip = new THREE.Mesh(chipGeo, mat);
-    chip.position.set(
-      (Math.random() - 0.5) * 0.012,
-      i * 0.03 + 0.015,
-      (Math.random() - 0.5) * 0.012
-    );
-    chip.castShadow = true;
-    g.add(chip);
-  }
-  g.position.set(x, y, z);
-  return g;
-}
-
-function createVelvetChair(x: number, z: number, faceX: number, faceZ: number): THREE.Group {
-  const chair = new THREE.Group();
-  const matVelvet = new THREE.MeshStandardMaterial({
-    color: 0x0f2e42,
-    roughness: 0.78,
-    metalness: 0.06,
-  });
-  const matBrass = new THREE.MeshStandardMaterial({
-    color: 0xd4a437,
-    roughness: 0.28,
-    metalness: 0.82,
-  });
-
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.14, 0.48, 12), matBrass);
-  ped.position.y = 0.24;
-  chair.add(ped);
-
-  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.4, 0.14, 16), matVelvet);
-  seat.position.y = 0.52;
-  seat.castShadow = true;
-  seat.receiveShadow = true;
-  chair.add(seat);
-
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.65, 0.12), matVelvet);
-  back.position.set(0, 0.88, -0.34);
-  back.castShadow = true;
-  chair.add(back);
-
-  const trim = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.05, 0.14), matBrass);
-  trim.position.set(0, 1.22, -0.34);
-  chair.add(trim);
-
-  chair.position.set(x, 0, z);
-  chair.lookAt(faceX, 0, faceZ);
-  return chair;
-}
-
-export function buildIcebergLounge(scene: THREE.Scene): LoungeSceneData {
+export function buildIcebergLounge(
+  scene: THREE.Scene,
+  pokerAudioHooks: PokerTable3DAudioHooks = {}
+): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
   const arenaRadius = 14.4;
@@ -157,11 +96,6 @@ export function buildIcebergLounge(scene: THREE.Scene): LoungeSceneData {
     color: 0x162230,
     roughness: 0.42,
     metalness: 0.25,
-  });
-  const matFelt = new THREE.MeshStandardMaterial({
-    color: 0x0b4c53,
-    roughness: 0.82,
-    metalness: 0.04,
   });
   const matNeonIce = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
@@ -424,90 +358,23 @@ export function buildIcebergLounge(scene: THREE.Scene): LoungeSceneData {
   slotLight.position.set(9.2, 3.4, -3.5);
   scene.add(slotLight);
 
-  // ===== 5. Centerpiece: VIP Texas Hold'em Poker Table =====
+  // ===== 5. Centerpiece: Interactive 3D Texas Hold'em Poker Table =====
   const tableCenter = new THREE.Vector3(0, 0, 0);
-  const pokerTable = new THREE.Group();
+  const pokerTable = new PokerTable3D(pokerAudioHooks);
+  scene.add(pokerTable.group);
 
-  // Pedestal base
-  const tableBase = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.82, 20), matDarkWood);
-  tableBase.scale.set(1.38, 1, 0.92);
-  tableBase.position.y = 0.41;
-  tableBase.castShadow = true;
-  tableBase.receiveShadow = true;
-  pokerTable.add(tableBase);
-
-  // Outer padded walnut/brass rim
-  const tableRim = new THREE.Mesh(new THREE.CylinderGeometry(2.22, 2.18, 0.2, 32), matDarkWood);
-  tableRim.scale.set(1.35, 1, 0.92);
-  tableRim.position.y = 0.92;
-  tableRim.castShadow = true;
-  tableRim.receiveShadow = true;
-  pokerTable.add(tableRim);
-
-  // Brass rail inlay
-  const brassTrim = new THREE.Mesh(new THREE.TorusGeometry(2.14, 0.038, 10, 40), matBrass);
-  brassTrim.rotation.x = Math.PI / 2;
-  brassTrim.scale.set(1.35, 0.92, 1);
-  brassTrim.position.y = 1.03;
-  pokerTable.add(brassTrim);
-
-  // Glacial-teal felt surface
-  const feltTop = new THREE.Mesh(new THREE.CylinderGeometry(1.98, 1.98, 0.06, 32), matFelt);
-  feltTop.scale.set(1.35, 1, 0.92);
-  feltTop.position.y = 1.01;
-  feltTop.receiveShadow = true;
-  pokerTable.add(feltTop);
-
-  // Decorative chip stacks & cards on felt
-  pokerTable.add(
-    createChipStack(-0.4, 1.04, 0.1, 6, 0xf5b841),
-    createChipStack(-0.18, 1.04, -0.08, 4, 0x38bdf8),
-    createChipStack(0.25, 1.04, 0.06, 5, 0xf8fafc),
-    createChipStack(1.5, 1.04, -0.7, 5, 0xf5b841),
-    createChipStack(-1.55, 1.04, -0.6, 4, 0x10b981)
-  );
-
-  // Center community card placeholders on felt
-  const cardGeo = new THREE.BoxGeometry(0.22, 0.012, 0.31);
-  const cardMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
-  for (let i = -2; i <= 2; i++) {
-    const card = new THREE.Mesh(cardGeo, cardMat);
-    card.position.set(i * 0.28, 1.046, 0);
-    pokerTable.add(card);
-  }
-
-  scene.add(pokerTable);
-  // Table bounding box collider
+  // Table bounding box collider + seated bot chair colliders
   colliders.push({ kind: 'box', minX: -3.25, maxX: 3.25, minZ: -2.25, maxZ: 2.25 });
+  colliders.push(...pokerTable.getBotColliders());
 
-  // 4 Seated Bot Penguins + 1 Empty Player VIP Chair (South side)
-  const botSeats: Array<{ x: number; z: number; accessory: Penguin3DAccessory; phase: number }> = [
-    { x: -3.55, z: 0.1, accessory: 'tophat', phase: 0.2 },     // Sir Reginald
-    { x: -1.65, z: -2.65, accessory: 'monocle', phase: 1.5 },  // Lady Frost
-    { x: 1.65, z: -2.65, accessory: 'sunglasses', phase: 2.8 },// Chill Bill
-    { x: 3.55, z: 0.1, accessory: 'bowtie', phase: 4.1 },      // Capitán Krill
-  ];
+  animatedEntities.push({
+    update: (elapsed, dt) => {
+      pokerTable.update(elapsed, dt);
+    },
+  });
 
-  for (const seat of botSeats) {
-    scene.add(createVelvetChair(seat.x, seat.z, 0, 0));
-    const rig = createPenguin3D(seat.accessory, { seated: true, scale: 0.94 });
-    rig.group.position.set(seat.x, 0.46, seat.z);
-    rig.group.lookAt(0, 0.46, 0);
-    scene.add(rig.group);
-    colliders.push({ kind: 'circle', x: seat.x, z: seat.z, radius: 0.72 });
-
-    animatedEntities.push({
-      update: (elapsed) => {
-        rig.bodyPivot.position.y = 0.12 + Math.sin(elapsed * 2.1 + seat.phase) * 0.02;
-        rig.head.rotation.y = Math.sin(elapsed * 0.9 + seat.phase) * 0.22;
-        rig.head.rotation.x = Math.sin(elapsed * 1.4 + seat.phase) * 0.06;
-      },
-    });
-  }
-
-  // Empty VIP Player Chair at South side (z = +2.75)
+  // VIP Player Chair at South side (z = +2.75)
   const pokerSeatPos = new THREE.Vector3(0, 0, 2.75);
-  scene.add(createVelvetChair(pokerSeatPos.x, pokerSeatPos.z, 0, 0));
 
   // Glowing golden interaction ring on floor in front of VIP chair
   const beaconRing = new THREE.Mesh(
@@ -704,11 +571,13 @@ export function buildIcebergLounge(scene: THREE.Scene): LoungeSceneData {
     colliders,
     arenaRadius,
     animatedEntities,
+    pokerTable,
     pokerTableCenter: tableCenter,
     pokerInteractRadius: 5.3,
     pokerSeatPos,
-    pokerCameraPos: new THREE.Vector3(0, 3.05, 4.75),
-    pokerCameraLookAt: new THREE.Vector3(0, 1.05, -0.35),
+    // True first-person eye position of our seated penguin looking across cards & rivals
+    pokerCameraPos: new THREE.Vector3(0, 2.02, 2.86),
+    pokerCameraLookAt: new THREE.Vector3(0, 1.12, -0.52),
     beaconRing,
   };
 }

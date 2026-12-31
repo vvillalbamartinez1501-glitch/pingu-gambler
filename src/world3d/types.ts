@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { PokerTable3D } from './pokerTable3D';
 
 export type WorldMode =
   | 'explore'
@@ -31,6 +32,7 @@ export interface LoungeSceneData {
   colliders: Collider[];
   arenaRadius: number;
   animatedEntities: AnimatedEntity[];
+  pokerTable: PokerTable3D;
   pokerTableCenter: THREE.Vector3;
   pokerInteractRadius: number;
   pokerSeatPos: THREE.Vector3;

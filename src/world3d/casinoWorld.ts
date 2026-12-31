@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
+import { GameEvent, GameState } from '../poker/types';
 import { buildIcebergLounge } from './loungeEnvironment';
 import { PlayerController } from './playerController';
+import { SeatScreenAnchor } from './pokerTable3D';
 import { LoungeSceneData, WorldMode } from './types';
 
 export interface CasinoWorldCallbacks {
   onModeChange: (mode: WorldMode) => void;
   onProximityChange: (nearPokerTable: boolean) => void;
+  onSeatAnchorsUpdate?: (anchors: SeatScreenAnchor[]) => void;
 }
 
 export class CasinoWorld {
@@ -33,6 +36,12 @@ export class CasinoWorld {
   private camTargetLook = new THREE.Vector3();
   private currentLook = new THREE.Vector3();
 
+  // First-person mouse parallax state (normalized -1..1)
+  private mouseNormX = 0;
+  private mouseNormY = 0;
+  private smoothParallaxX = 0;
+  private smoothParallaxY = 0;
+
   constructor(
     container: HTMLElement,
     sound: SoundEngine,
@@ -48,7 +57,7 @@ export class CasinoWorld {
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.1, 90);
+    this.camera = new THREE.PerspectiveCamera(56, width / height, 0.1, 90);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -59,11 +68,19 @@ export class CasinoWorld {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.14;
     this.renderer.domElement.className = 'casino-canvas';
     this.container.appendChild(this.renderer.domElement);
 
-    this.lounge = buildIcebergLounge(this.scene);
+    // Build lounge with 3D PokerTable synced directly to Web Audio SFX
+    this.lounge = buildIcebergLounge(this.scene, {
+      onCardSlide: () => this.sound.playCardDeal(),
+      onChipLand: () => this.sound.playChipBet(),
+      onCheck: () => this.sound.playCheck(),
+      onFold: () => this.sound.playFold(),
+      onShowdown: () => this.sound.playShowdown(),
+      onWin: () => this.sound.playWin(),
+    });
 
     this.player = new PlayerController(this.scene, this.renderer.domElement, {
       onFootstep: () => {
@@ -82,6 +99,7 @@ export class CasinoWorld {
     this.currentLook.copy(this.player.getDesiredCameraState().lookAt);
 
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('pointermove', this.handlePointerParallax);
     this.animate();
   }
 
@@ -91,6 +109,10 @@ export class CasinoWorld {
 
   public setTouchMove(x: number, y: number): void {
     this.player.setTouchMove(x, y);
+  }
+
+  public syncPokerState(state: GameState, event?: GameEvent): void {
+    this.lounge.pokerTable.syncState(state, event, this.mode === 'poker');
   }
 
   public sitAtPokerTable(): void {
@@ -111,7 +133,7 @@ export class CasinoWorld {
     this.camTargetPos.copy(this.lounge.pokerCameraPos);
     this.camTargetLook.copy(this.lounge.pokerCameraLookAt);
 
-    // Hide player mesh right as we zoom into first-person table view so it never obstructs the cards
+    // Hide our 3D body so we sit cleanly in first-person eye view
     this.player.setVisible(false);
     this.lounge.beaconRing.visible = false;
 
@@ -140,6 +162,14 @@ export class CasinoWorld {
     this.callbacks.onModeChange(this.mode);
   }
 
+  private handlePointerParallax = (e: PointerEvent): void => {
+    if (this.mode !== 'poker') return;
+    const w = window.innerWidth || 1;
+    const h = window.innerHeight || 1;
+    this.mouseNormX = (e.clientX / w - 0.5) * 2; // -1..1
+    this.mouseNormY = (e.clientY / h - 0.5) * 2; // -1..1
+  };
+
   private handleResize = (): void => {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
@@ -157,7 +187,6 @@ export class CasinoWorld {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const elapsed = this.clock.elapsedTime;
 
-    // Update all ambient lounge animations (aurora, snow, bartender, seated bots, strolling guests)
     for (const entity of this.lounge.animatedEntities) {
       entity.update(elapsed, dt);
     }
@@ -172,7 +201,6 @@ export class CasinoWorld {
       );
       this.currentLook.copy(this.player.getDesiredCameraState().lookAt);
 
-      // Check proximity to the VIP Poker Table
       const dist = this.player.position.distanceTo(this.lounge.pokerTableCenter);
       const near = dist <= this.lounge.pokerInteractRadius;
       if (near !== this.isNearPoker) {
@@ -198,13 +226,33 @@ export class CasinoWorld {
         this.callbacks.onModeChange(this.mode);
       }
     } else if (this.mode === 'poker') {
-      // Subtle living camera breath while seated at the poker table
+      // Smooth first-person mouse parallax + subtle natural breathing
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
       this.camera.position.set(
-        this.lounge.pokerCameraPos.x + Math.sin(elapsed * 0.45) * 0.06,
-        this.lounge.pokerCameraPos.y + Math.sin(elapsed * 0.7) * 0.025,
+        this.lounge.pokerCameraPos.x + this.smoothParallaxX * 0.12 + Math.sin(elapsed * 0.55) * 0.015,
+        this.lounge.pokerCameraPos.y - this.smoothParallaxY * 0.06 + Math.sin(elapsed * 0.8) * 0.012,
         this.lounge.pokerCameraPos.z
       );
-      this.camera.lookAt(this.lounge.pokerCameraLookAt);
+
+      this.currentLook.set(
+        this.lounge.pokerCameraLookAt.x + this.smoothParallaxX * 0.55,
+        this.lounge.pokerCameraLookAt.y - this.smoothParallaxY * 0.22,
+        this.lounge.pokerCameraLookAt.z
+      );
+      this.camera.lookAt(this.currentLook);
+
+      // Update projected 2D screen positions for diegetic rival nameplates
+      if (this.callbacks.onSeatAnchorsUpdate) {
+        const anchors = this.lounge.pokerTable.getProjectedSeatAnchors(
+          this.camera,
+          this.container.clientWidth || window.innerWidth,
+          this.container.clientHeight || window.innerHeight
+        );
+        this.callbacks.onSeatAnchorsUpdate(anchors);
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -213,6 +261,7 @@ export class CasinoWorld {
   public dispose(): void {
     cancelAnimationFrame(this.animFrameId);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('pointermove', this.handlePointerParallax);
     this.renderer.dispose();
   }
 }
