@@ -364,4 +364,119 @@ export class SoundEngine {
       osc.stop(t + 0.38);
     });
   }
+
+  /** Mechanical ratchet & spring release when pulling the slot lever */
+  public playLeverPull(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Ratchet clicks
+    [0, 0.055, 0.11, 0.17].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(360 + idx * 80, t);
+      osc.frequency.exponentialRampToValueAtTime(140, t + 0.04);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.05);
+    });
+  }
+
+  /** Soft rhythmic reel spin click */
+  public playReelTick(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(920 + Math.random() * 140, now);
+    gain.gain.setValueAtTime(0.022, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.022);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.025);
+  }
+
+  /** Firm mechanical thud when a 3D slot reel locks into place */
+  public playReelStop(reelIndex: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const startFreq = 165 + reelIndex * 28;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.09);
+
+    gain.gain.setValueAtTime(0.26, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  /** Escalating crystalline slot win melody */
+  public playSlotWin(tier: 'small' | 'big' | 'jackpot'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes =
+      tier === 'jackpot'
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0]
+        : tier === 'big'
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
+        : [523.25, 659.25, 783.99];
+
+    notes.forEach((freq, i) => {
+      const t = now + i * (tier === 'jackpot' ? 0.075 : 0.085);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tier === 'jackpot' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(tier === 'jackpot' ? 0.11 : 0.08, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.45);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.48);
+    });
+  }
+
+  /** Metallic cascading coins clattering into the payout tray */
+  public playCoinClatter(count = 6): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    for (let i = 0; i < count; i++) {
+      const t = now + i * 0.068 + Math.random() * 0.02;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(3200 + Math.random() * 1400, t);
+      gain.gain.setValueAtTime(0.05, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.08);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.085);
+    }
+  }
 }

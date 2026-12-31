@@ -240,6 +240,21 @@ export class PokerEngine {
     return human.chips > 0 && botsWithChips.length === 0 && this.state.street === 'showdown';
   }
 
+  public getHumanChips(): number {
+    return this.state.players[0]?.chips ?? 0;
+  }
+
+  public adjustHumanChips(delta: number): number {
+    const human = this.state.players[0];
+    if (!human) return 0;
+    human.chips = Math.max(0, Math.floor(human.chips + delta));
+    if (human.chips > 0) {
+      human.eliminated = false;
+    }
+    this.emit();
+    return human.chips;
+  }
+
   public rebuyHuman(amount = STARTING_CHIPS): void {
     const human = this.state.players[0];
     human.chips += amount;
