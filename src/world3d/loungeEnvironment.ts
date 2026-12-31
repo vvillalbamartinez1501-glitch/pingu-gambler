@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
 import { createPenguin3D } from './penguinMesh';
 import { PokerTable3D, PokerTable3DAudioHooks } from './pokerTable3D';
+import { Roulette3DAudioHooks, RouletteTable3D } from './rouletteTable3D';
 import { SlotMachine3D, SlotMachineAudioHooks } from './slotMachine3D';
 import { AnimatedEntity, Collider, LoungeSceneData } from './types';
 
@@ -72,7 +73,8 @@ export function buildIcebergLounge(
   scene: THREE.Scene,
   pokerAudioHooks: PokerTable3DAudioHooks = {},
   slotAudioHooks: SlotMachineAudioHooks = {},
-  blackjackAudioHooks: Blackjack3DAudioHooks = {}
+  blackjackAudioHooks: Blackjack3DAudioHooks = {},
+  rouletteAudioHooks: Roulette3DAudioHooks = {}
 ): LoungeSceneData {
   const colliders: Collider[] = [];
   const animatedEntities: AnimatedEntity[] = [];
@@ -544,33 +546,37 @@ export function buildIcebergLounge(
     },
   });
 
-  // South-East Lounge Sofa & Ice Coffee Table
-  const sofaZones = [{ x: 8.6, z: 6.4, rot: -Math.PI / 4 }];
+  // ===== 8b. VIP Glacial Roulette 3D Table (South-East) =====
+  const rouletteCenter = new THREE.Vector3(7.4, 0, 5.5);
+  const rouletteTable = new RouletteTable3D(rouletteAudioHooks);
+  rouletteTable.group.position.copy(rouletteCenter);
+  rouletteTable.group.rotation.y = -Math.PI * 0.72;
+  scene.add(rouletteTable.group);
+  colliders.push({ kind: 'circle', x: rouletteCenter.x, z: rouletteCenter.z, radius: 2.65 });
 
-  for (const zone of sofaZones) {
-    const zg = new THREE.Group();
-    zg.position.set(zone.x, 0, zone.z);
-    zg.rotation.y = zone.rot;
+  const rlStandWorld = rouletteTable.getStandPosWorld().pos;
+  const rouletteBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.65, 0.82, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xe11d48,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  rouletteBeaconRing.rotation.x = -Math.PI / 2;
+  rouletteBeaconRing.position.set(rlStandWorld.x, 0.02, rlStandWorld.z);
+  scene.add(rouletteBeaconRing);
 
-    const sofaMat = new THREE.MeshStandardMaterial({ color: 0x102c44, roughness: 0.8 });
-    const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.55, 1.15), sofaMat);
-    sofaBase.position.y = 0.275;
-    sofaBase.castShadow = true;
-    const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.72, 0.26), sofaMat);
-    sofaBack.position.set(0, 0.72, -0.45);
-    sofaBack.castShadow = true;
-
-    const coffeeTable = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.65, 0.42, 16), matFrostColumn);
-    coffeeTable.position.set(0, 0.21, 1.45);
-    coffeeTable.castShadow = true;
-
-    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.26, 10), matAmberBulb);
-    lantern.position.set(0, 0.55, 1.45);
-
-    zg.add(sofaBase, sofaBack, coffeeTable, lantern);
-    scene.add(zg);
-    colliders.push({ kind: 'circle', x: zone.x, z: zone.z, radius: 2.35 });
-  }
+  animatedEntities.push({
+    update: (elapsed, dt) => {
+      rouletteTable.update(elapsed, dt);
+      const s = 1 + Math.sin(elapsed * 3.0 + 3.6) * 0.07;
+      rouletteBeaconRing.scale.set(s, s, 1);
+      (rouletteBeaconRing.material as THREE.MeshBasicMaterial).opacity =
+        0.42 + Math.sin(elapsed * 3.0 + 3.6) * 0.22;
+    },
+  });
 
   // ===== 9. Roaming Ambient Penguin Guests =====
   const guest1 = createPenguin3D('tophat', { scale: 0.92 });
@@ -625,5 +631,9 @@ export function buildIcebergLounge(
     blackjackCenter,
     blackjackInteractRadius: 4.9,
     blackjackBeaconRing,
+    rouletteTable,
+    rouletteCenter,
+    rouletteInteractRadius: 5.1,
+    rouletteBeaconRing,
   };
 }

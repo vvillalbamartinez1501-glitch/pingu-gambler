@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { BlackjackTable3D } from './blackjackTable3D';
 import type { PokerTable3D } from './pokerTable3D';
+import type { RouletteTable3D } from './rouletteTable3D';
 import type { SlotMachine3D } from './slotMachine3D';
 
 export type WorldMode =
@@ -11,9 +12,11 @@ export type WorldMode =
   | 'slots'
   | 'transition_to_blackjack'
   | 'blackjack'
+  | 'transition_to_roulette'
+  | 'roulette'
   | 'transition_to_explore';
 
-export type InteractZone = 'poker' | 'slots' | 'blackjack' | null;
+export type InteractZone = 'poker' | 'slots' | 'blackjack' | 'roulette' | null;
 
 export interface CircleCollider {
   kind: 'circle';
@@ -58,4 +61,8 @@ export interface LoungeSceneData {
   blackjackCenter: THREE.Vector3;
   blackjackInteractRadius: number;
   blackjackBeaconRing: THREE.Mesh;
+  rouletteTable: RouletteTable3D;
+  rouletteCenter: THREE.Vector3;
+  rouletteInteractRadius: number;
+  rouletteBeaconRing: THREE.Mesh;
 }

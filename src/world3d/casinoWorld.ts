@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { SoundEngine } from '../audio/soundEngine';
 import { BlackjackEvent, BlackjackState } from '../blackjack/blackjackEngine';
 import { GameEvent, GameState } from '../poker/types';
+import { PlacedBet, RouletteBetSpot, RouletteSpinResult } from '../roulette/rouletteEngine';
 import { SpinOutcome } from '../slots/slotsEngine';
 import { buildIcebergLounge } from './loungeEnvironment';
 import { PlayerController } from './playerController';
 import { SeatScreenAnchor } from './pokerTable3D';
+import { RouletteCameraFocus, RouletteHitInfo } from './rouletteTable3D';
 import { InteractZone, LoungeSceneData, WorldMode } from './types';
 
 export interface CasinoWorldCallbacks {
@@ -13,6 +15,8 @@ export interface CasinoWorldCallbacks {
   onProximityChange: (zone: InteractZone) => void;
   onSeatAnchorsUpdate?: (anchors: SeatScreenAnchor[]) => void;
   onSlotLeverPull?: () => void;
+  onRouletteSpotClick?: (spot: RouletteBetSpot, button: 'left' | 'right') => void;
+  onRouletteSpotHover?: (spot: RouletteBetSpot | null) => void;
 }
 
 export class CasinoWorld {
@@ -46,11 +50,15 @@ export class CasinoWorld {
   private smoothParallaxX = 0;
   private smoothParallaxY = 0;
 
-  // Raycaster for interactive 3D slot lever click/drag
+  // Raycaster for interactive 3D slot lever & roulette felt
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly shakeVec = new THREE.Vector3();
   private leverDragStartY: number | null = null;
+  private rouletteFocus: RouletteCameraFocus = 'table';
+  private rouletteCamPos = new THREE.Vector3();
+  private rouletteCamLook = new THREE.Vector3();
+  private lastHoveredSpotId: string | null = null;
 
   constructor(
     container: HTMLElement,
@@ -105,6 +113,11 @@ export class CasinoWorld {
         onChipLand: () => this.sound.playChipBet(),
         onWin: () => this.sound.playWin(),
         onLose: () => this.sound.playFold(),
+      },
+      {
+        onBallTick: (intensity) => this.sound.playBallTick(intensity),
+        onWin: () => this.sound.playWin(),
+        onLose: () => this.sound.playFold(),
       }
     );
 
@@ -126,6 +139,7 @@ export class CasinoWorld {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.addEventListener('pointerdown', this.handleCanvasPointerDown);
+    this.renderer.domElement.addEventListener('contextmenu', this.handleCanvasContextMenu);
     window.addEventListener('pointerup', this.handlePointerUp);
     this.animate();
   }
@@ -154,6 +168,30 @@ export class CasinoWorld {
     this.lounge.blackjackTable.syncState(state, humanChips, event, this.mode === 'blackjack');
   }
 
+  public syncRouletteBets(bets: PlacedBet[]): void {
+    this.lounge.rouletteTable.syncBets(bets);
+  }
+
+  public triggerRouletteSpin(
+    result: RouletteSpinResult,
+    onComplete: (res: RouletteSpinResult) => void
+  ): void {
+    this.lounge.rouletteTable.startWheelSpin(result, onComplete);
+  }
+
+  public toggleRouletteCameraFocus(): RouletteCameraFocus {
+    this.rouletteFocus = this.rouletteFocus === 'table' ? 'wheel' : 'table';
+    return this.rouletteFocus;
+  }
+
+  public setRouletteCameraFocus(focus: RouletteCameraFocus): void {
+    this.rouletteFocus = focus;
+  }
+
+  public getRouletteCameraFocus(): RouletteCameraFocus {
+    return this.rouletteFocus;
+  }
+
   public triggerSlotSpinAnimation(
     outcome: SpinOutcome,
     onFinished: (outcome: SpinOutcome) => void
@@ -169,6 +207,8 @@ export class CasinoWorld {
       this.focusSlotMachine();
     } else if (this.activeZone === 'blackjack') {
       this.sitAtBlackjackTable();
+    } else if (this.activeZone === 'roulette') {
+      this.sitAtRouletteTable();
     }
   }
 
@@ -249,6 +289,36 @@ export class CasinoWorld {
     this.callbacks.onModeChange(this.mode);
   }
 
+  public sitAtRouletteTable(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'roulette';
+    this.rouletteFocus = 'table';
+    this.mode = 'transition_to_roulette';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.rouletteTable.getCameraWorld('table');
+    this.rouletteCamPos.copy(cam.pos);
+    this.rouletteCamLook.copy(cam.lookAt);
+
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.85;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.rouletteBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
+  }
+
   public standUpToExplore(): void {
     if (
       this.mode !== 'poker' &&
@@ -256,7 +326,9 @@ export class CasinoWorld {
       this.mode !== 'slots' &&
       this.mode !== 'transition_to_slots' &&
       this.mode !== 'blackjack' &&
-      this.mode !== 'transition_to_blackjack'
+      this.mode !== 'transition_to_blackjack' &&
+      this.mode !== 'roulette' &&
+      this.mode !== 'transition_to_roulette'
     ) {
       return;
     }
@@ -264,6 +336,7 @@ export class CasinoWorld {
 
     this.mode = 'transition_to_explore';
     this.lounge.pokerTable.setPlayerSeated(false);
+    this.lounge.rouletteTable.setHoverInfo(null);
     this.renderer.domElement.style.cursor = '';
 
     if (this.returnFromZone === 'slots') {
@@ -277,6 +350,12 @@ export class CasinoWorld {
       this.player.cameraYaw = stand.cameraYaw;
       this.player.cameraPitch = 0.34;
       this.lounge.blackjackBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'roulette') {
+      const stand = this.lounge.rouletteTable.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.34;
+      this.lounge.rouletteBeaconRing.visible = true;
     } else {
       this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
       this.player.cameraYaw = 0;
@@ -306,10 +385,36 @@ export class CasinoWorld {
     return hits.length > 0;
   }
 
+  private raycastRouletteSpot(clientX: number, clientY: number): RouletteHitInfo | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.lounge.rouletteTable.betHitMeshes, false);
+    if (hits.length === 0) return null;
+    // Pick highest yOffset seam/corner if multiple overlap
+    return (hits[0].object.userData.hitInfo as RouletteHitInfo) ?? null;
+  }
+
+  private handleCanvasContextMenu = (e: MouseEvent): void => {
+    if (this.mode === 'roulette') {
+      e.preventDefault();
+    }
+  };
+
   private handleCanvasPointerDown = (e: PointerEvent): void => {
-    if (this.mode !== 'slots' || e.button !== 0) return;
-    if (this.raycastLever(e.clientX, e.clientY)) {
-      this.leverDragStartY = e.clientY;
+    if (this.mode === 'slots' && e.button === 0) {
+      if (this.raycastLever(e.clientX, e.clientY)) {
+        this.leverDragStartY = e.clientY;
+      }
+      return;
+    }
+
+    if (this.mode === 'roulette' && (e.button === 0 || e.button === 2)) {
+      const hit = this.raycastRouletteSpot(e.clientX, e.clientY);
+      if (hit) {
+        this.callbacks.onRouletteSpotClick?.(hit.spot, e.button === 2 ? 'right' : 'left');
+      }
     }
   };
 
@@ -329,6 +434,15 @@ export class CasinoWorld {
       }
       const hoveringLever = this.raycastLever(e.clientX, e.clientY);
       this.renderer.domElement.style.cursor = hoveringLever ? 'pointer' : 'default';
+    } else if (this.mode === 'roulette') {
+      const hit = this.raycastRouletteSpot(e.clientX, e.clientY);
+      this.lounge.rouletteTable.setHoverInfo(hit);
+      this.renderer.domElement.style.cursor = hit ? 'pointer' : 'default';
+      const nextId = hit ? hit.spot.id : null;
+      if (nextId !== this.lastHoveredSpotId) {
+        this.lastHoveredSpotId = nextId;
+        this.callbacks.onRouletteSpotHover?.(hit ? hit.spot : null);
+      }
     }
   };
 
@@ -377,11 +491,14 @@ export class CasinoWorld {
       const distPoker = this.player.position.distanceTo(this.lounge.pokerTableCenter);
       const distSlots = this.player.position.distanceTo(this.lounge.slotsCenter);
       const distBj = this.player.position.distanceTo(this.lounge.blackjackCenter);
+      const distRl = this.player.position.distanceTo(this.lounge.rouletteCenter);
       let nextZone: InteractZone = null;
       if (distSlots <= this.lounge.slotsInteractRadius) {
         nextZone = 'slots';
       } else if (distBj <= this.lounge.blackjackInteractRadius) {
         nextZone = 'blackjack';
+      } else if (distRl <= this.lounge.rouletteInteractRadius) {
+        nextZone = 'roulette';
       } else if (distPoker <= this.lounge.pokerInteractRadius) {
         nextZone = 'poker';
       }
@@ -395,6 +512,7 @@ export class CasinoWorld {
       this.mode === 'transition_to_poker' ||
       this.mode === 'transition_to_slots' ||
       this.mode === 'transition_to_blackjack' ||
+      this.mode === 'transition_to_roulette' ||
       this.mode === 'transition_to_explore'
     ) {
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);
@@ -411,6 +529,8 @@ export class CasinoWorld {
           this.mode = 'slots';
         } else if (this.mode === 'transition_to_blackjack') {
           this.mode = 'blackjack';
+        } else if (this.mode === 'transition_to_roulette') {
+          this.mode = 'roulette';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -477,6 +597,32 @@ export class CasinoWorld {
         base.lookAt.x + rightX * this.smoothParallaxX * 0.48,
         base.lookAt.y - this.smoothParallaxY * 0.2,
         base.lookAt.z + rightZ * this.smoothParallaxX * 0.48
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'roulette') {
+      // Smoothly lerp between 'table' overview and 'wheel' close-up with gentle mouse parallax
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const target = this.lounge.rouletteTable.getCameraWorld(this.rouletteFocus);
+      const camAlpha = 1 - Math.exp(-dt * 5.5);
+      this.rouletteCamPos.lerp(target.pos, camAlpha);
+      this.rouletteCamLook.lerp(target.lookAt, camAlpha);
+
+      const rotY = this.lounge.rouletteTable.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+
+      this.camera.position.set(
+        this.rouletteCamPos.x + rightX * this.smoothParallaxX * 0.08,
+        this.rouletteCamPos.y - this.smoothParallaxY * 0.04,
+        this.rouletteCamPos.z + rightZ * this.smoothParallaxX * 0.08
+      );
+      this.currentLook.set(
+        this.rouletteCamLook.x + rightX * this.smoothParallaxX * 0.2,
+        this.rouletteCamLook.y - this.smoothParallaxY * 0.08,
+        this.rouletteCamLook.z + rightZ * this.smoothParallaxX * 0.2
       );
       this.camera.lookAt(this.currentLook);
     }
