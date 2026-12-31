@@ -69,4 +69,19 @@ describe('RouletteEngine (European 0-36)', () => {
     const zeroRes = engine.startSpin(0);
     expect(zeroRes!.totalPayout).toBe(0);
   });
+
+  it('tracks occupied NPC chairs and only generates bets for seated NPCs', () => {
+    const engine = new RouletteEngine();
+    expect(engine.getNpcSeats()).toHaveLength(2);
+    expect(engine.setNpcOccupied(0, false)).toBe(true);
+
+    engine.placeChip(createStandardBetSpot('red', []), 500);
+    engine.startSpin(17);
+
+    const seats = engine.getNpcSeats();
+    expect(seats[0].occupied).toBe(false);
+    expect(seats[0].bets).toHaveLength(0);
+    expect(seats[1].occupied).toBe(true);
+    expect(seats[1].bets.length).toBeGreaterThan(0);
+  });
 });

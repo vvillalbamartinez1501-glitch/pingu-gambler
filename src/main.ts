@@ -11,7 +11,7 @@ import { PokerHud } from './ui/pokerHud';
 import { RouletteHud } from './ui/rouletteHud';
 import { SlotsHud } from './ui/slotsHud';
 import { CasinoWorld } from './world3d/casinoWorld';
-import { InteractZone, WorldMode } from './world3d/types';
+import { GameId, InteractZone, NpcSeatInfo, WorldChairTarget, WorldMode } from './world3d/types';
 
 const appRoot = document.getElementById('app');
 if (!appRoot) {
@@ -36,11 +36,16 @@ appRoot.innerHTML = `
           <span>🐟</span>
           <span id="explore-chips-value">1.000</span>
         </div>
+        <button class="quality-pill-btn" id="explore-quality-btn" title="Calidad gráfica (Auto se adapta a tu PC)" aria-label="Calidad gráfica">⚡ Auto</button>
         <button class="icon-btn" id="explore-mute-btn" title="Sonido" aria-label="Sonido">🔊</button>
       </div>
     </header>
 
     <div class="explore-center-prompts">
+      <button id="chair-interact-prompt" class="interact-prompt chair-prompt" type="button" hidden>
+        <kbd>F</kbd>
+        <span id="chair-interact-label">Echar pingüino de la silla</span>
+      </button>
       <button id="zone-interact-prompt" class="interact-prompt" type="button" hidden>
         <kbd>E</kbd>
         <span id="zone-interact-label">Sentarse a jugar al Póker</span>
@@ -58,6 +63,8 @@ appRoot.innerHTML = `
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Caminar</span>
         <span class="hint-sep">·</span>
         <span>Ratón / <kbd>Q</kbd><kbd>E</kbd> Cámara</span>
+        <span class="hint-sep">·</span>
+        <span><kbd>F</kbd> Echar / Llamar NPCs</span>
         <span class="hint-sep">·</span>
         <span>Póker · Slots · Blackjack · Ruleta · Plinko</span>
       </div>
@@ -80,6 +87,9 @@ const rouletteOverlay = document.getElementById('roulette-overlay')!;
 const plinkoOverlay = document.getElementById('plinko-overlay')!;
 const interactPrompt = document.getElementById('zone-interact-prompt') as HTMLButtonElement;
 const interactLabel = document.getElementById('zone-interact-label')!;
+const chairPrompt = document.getElementById('chair-interact-prompt') as HTMLButtonElement;
+const chairLabel = document.getElementById('chair-interact-label')!;
+const exploreQualityBtn = document.getElementById('explore-quality-btn') as HTMLButtonElement;
 const exploreMuteBtn = document.getElementById('explore-mute-btn') as HTMLButtonElement;
 const exploreChipsValue = document.getElementById('explore-chips-value')!;
 const touchJoystick = document.getElementById('touch-joystick')!;
@@ -129,6 +139,17 @@ const slotsHud = new SlotsHud(slotsOverlay, slotsEngine, pokerEngine, sound, {
   onStartSpin3D: (outcome, onFinished) => {
     casinoWorld.triggerSlotSpinAnimation(outcome, onFinished);
   },
+  getNpcSeats: (): NpcSeatInfo[] =>
+    (casinoWorld?.getSlotsNpcSeats() ?? []).map((s) => ({
+      game: 'slots',
+      seatIndex: s.seatIndex,
+      seatLabel: s.seatLabel,
+      npcName: s.npcName,
+      occupied: s.occupied,
+      extraInfo: 'Juega en la máquina vecina',
+    })),
+  onSetNpcOccupied: (seatIndex, occupied) =>
+    casinoWorld?.setSlotsNpcOccupied(seatIndex, occupied) ?? false,
 });
 
 const blackjackHud = new BlackjackHud(
@@ -160,6 +181,9 @@ const rouletteHud = new RouletteHud(
     onSyncBets3D: (bets) => {
       casinoWorld?.syncRouletteBets(bets);
     },
+    onSyncNpcSeats3D: (seats) => {
+      casinoWorld?.syncRouletteNpcSeats(seats);
+    },
     onStartSpin3D: (result, onComplete) => {
       casinoWorld.triggerRouletteSpin(result, onComplete);
     },
@@ -182,6 +206,17 @@ const plinkoHud = new PlinkoHud(plinkoOverlay, plinkoEngine, pokerEngine, sound,
   },
   onSoundToggle: refreshAllHuds,
   onLayoutChange: syncPlinkoLayout3D,
+  getNpcSeats: (): NpcSeatInfo[] =>
+    (casinoWorld?.getPlinkoNpcSeats() ?? []).map((s) => ({
+      game: 'plinko',
+      seatIndex: s.seatIndex,
+      seatLabel: s.seatLabel,
+      npcName: s.npcName,
+      occupied: s.occupied,
+      extraInfo: 'Anima tus lanzamientos',
+    })),
+  onSetNpcOccupied: (seatIndex, occupied) =>
+    casinoWorld?.setPlinkoNpcOccupied(seatIndex, occupied) ?? false,
 });
 
 const hideAllGameOverlays = () => {
@@ -211,6 +246,7 @@ const handleModeChange = (mode: WorldMode) => {
   ) {
     exploreHud.classList.remove('is-visible');
     interactPrompt.hidden = true;
+    chairPrompt.hidden = true;
     hideAllGameOverlays();
   } else if (mode === 'poker') {
     exploreHud.classList.remove('is-visible');
@@ -267,9 +303,81 @@ const handleProximityChange = (zone: InteractZone) => {
   }
 };
 
+const handleNearbyChairChange = (chair: WorldChairTarget | null) => {
+  if (!chair) {
+    chairPrompt.hidden = true;
+    return;
+  }
+  chairPrompt.classList.toggle('is-kick', chair.occupied);
+  chairPrompt.classList.toggle('is-call', !chair.occupied);
+  chairLabel.textContent = chair.occupied
+    ? `Echar a ${chair.npcName} (${chair.gameLabel})`
+    : `Llamar a ${chair.npcName} (${chair.gameLabel})`;
+  chairPrompt.hidden = false;
+};
+
+const resolveChairState = (
+  game: GameId,
+  seatIndex: number
+): { npcName: string; occupied: boolean } | null => {
+  if (game === 'poker') {
+    const p = pokerEngine.getState().players[seatIndex];
+    if (!p || p.isHuman) return null;
+    return { npcName: p.name, occupied: p.seated };
+  }
+  if (game === 'blackjack') {
+    const s = blackjackEngine.getNpcSeats()[seatIndex];
+    return s ? { npcName: s.name, occupied: s.occupied } : null;
+  }
+  if (game === 'roulette') {
+    const s = rouletteEngine.getNpcSeats()[seatIndex];
+    return s ? { npcName: s.name, occupied: s.occupied } : null;
+  }
+  if (game === 'slots') {
+    const s = casinoWorld?.getSlotsNpcSeats()[seatIndex];
+    return s ? { npcName: s.npcName, occupied: s.occupied } : null;
+  }
+  if (game === 'plinko') {
+    const s = casinoWorld?.getPlinkoNpcSeats()[seatIndex];
+    return s ? { npcName: s.npcName, occupied: s.occupied } : null;
+  }
+  return null;
+};
+
+const handleChairAction = (chair: WorldChairTarget) => {
+  const nextOccupied = !chair.occupied;
+  let changed = false;
+
+  if (chair.game === 'poker') {
+    changed = pokerEngine.setSeatOccupied(chair.seatIndex, nextOccupied);
+  } else if (chair.game === 'blackjack') {
+    changed = blackjackEngine.setNpcOccupied(chair.seatIndex, nextOccupied);
+  } else if (chair.game === 'roulette') {
+    changed = rouletteEngine.setNpcOccupied(chair.seatIndex, nextOccupied);
+    if (changed) {
+      casinoWorld.syncRouletteNpcSeats(rouletteEngine.getNpcSeats());
+      rouletteHud.refresh();
+    }
+  } else if (chair.game === 'slots') {
+    changed = casinoWorld.setSlotsNpcOccupied(chair.seatIndex, nextOccupied);
+    if (changed) slotsHud.refresh();
+  } else if (chair.game === 'plinko') {
+    changed = casinoWorld.setPlinkoNpcOccupied(chair.seatIndex, nextOccupied);
+    if (changed) plinkoHud.refresh();
+  }
+
+  if (changed) {
+    if (nextOccupied) sound.playChipBet();
+    else sound.playFold();
+  }
+};
+
 casinoWorld = new CasinoWorld(canvasRoot, sound, {
   onModeChange: handleModeChange,
   onProximityChange: handleProximityChange,
+  onNearbyChairChange: handleNearbyChairChange,
+  onChairAction: handleChairAction,
+  resolveChairState,
   onSeatAnchorsUpdate: (anchors) => {
     pokerHud.updateSeatAnchors(anchors);
   },
@@ -297,6 +405,19 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
       plinkoHud.handleLandings(stepOut.landings);
     }
   },
+  onQualityChange: (preset, tier) => {
+    const labels: Record<string, string> = {
+      auto: `⚡ Auto (${tier === 'high' ? 'Alta' : tier === 'medium' ? 'Media' : 'Baja'})`,
+      high: '✨ Alta',
+      medium: '⚡ Media',
+      low: '🚀 Baja',
+    };
+    exploreQualityBtn.textContent = labels[preset] ?? '⚡ Auto';
+  },
+});
+
+exploreQualityBtn.addEventListener('click', () => {
+  casinoWorld.cycleQualityPreset();
 });
 
 // Build initial 3D Plinko pyramid layout
@@ -312,30 +433,40 @@ interactPrompt.addEventListener('click', () => {
   casinoWorld.interactWithActiveZone();
 });
 
+chairPrompt.addEventListener('click', () => {
+  casinoWorld.interactWithNearbyChair();
+});
+
 exploreMuteBtn.addEventListener('click', () => {
   sound.unlock();
   sound.toggleMute();
   refreshAllHuds();
 });
 
-// Minimal virtual touch joystick (visible only on coarse/touch devices via CSS)
-let joyActive = false;
+// Detect touch capability reliably across mobile browsers & tablets
+const markTouchDevice = () => {
+  document.body.classList.add('is-touch-device');
+};
+if (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0) {
+  markTouchDevice();
+}
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (e.pointerType === 'touch') {
+      markTouchDevice();
+    }
+  },
+  { passive: true }
+);
+
+// Virtual touch joystick with dedicated pointerId (supports multi-touch camera drag simultaneously)
+let joyPointerId: number | null = null;
 let joyCenterX = 0;
 let joyCenterY = 0;
 const joyMaxR = 36;
 
-touchJoystick.addEventListener('pointerdown', (e) => {
-  e.stopPropagation();
-  sound.unlock();
-  joyActive = true;
-  const rect = touchJoystick.getBoundingClientRect();
-  joyCenterX = rect.left + rect.width / 2;
-  joyCenterY = rect.top + rect.height / 2;
-  touchJoystick.setPointerCapture(e.pointerId);
-});
-
-touchJoystick.addEventListener('pointermove', (e) => {
-  if (!joyActive) return;
+const updateJoystickFromEvent = (e: PointerEvent) => {
   const dx = e.clientX - joyCenterX;
   const dy = e.clientY - joyCenterY;
   const dist = Math.hypot(dx, dy);
@@ -346,14 +477,34 @@ touchJoystick.addEventListener('pointermove', (e) => {
 
   joystickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
   casinoWorld.setTouchMove(kx / joyMaxR, -ky / joyMaxR);
+};
+
+touchJoystick.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (joyPointerId !== null) return;
+  sound.unlock();
+  joyPointerId = e.pointerId;
+  const rect = touchJoystick.getBoundingClientRect();
+  joyCenterX = rect.left + rect.width / 2;
+  joyCenterY = rect.top + rect.height / 2;
+  touchJoystick.setPointerCapture(e.pointerId);
+  updateJoystickFromEvent(e);
 });
 
-const resetJoystick = () => {
-  joyActive = false;
+touchJoystick.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joyPointerId) return;
+  e.stopPropagation();
+  updateJoystickFromEvent(e);
+});
+
+const resetJoystick = (e?: PointerEvent) => {
+  if (e && e.pointerId !== joyPointerId) return;
+  joyPointerId = null;
   joystickKnob.style.transform = 'translate(0px, 0px)';
   casinoWorld.setTouchMove(0, 0);
 };
 touchJoystick.addEventListener('pointerup', resetJoystick);
 touchJoystick.addEventListener('pointercancel', resetJoystick);
+window.addEventListener('blur', () => resetJoystick());
 
 syncExploreHud();

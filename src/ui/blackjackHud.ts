@@ -5,6 +5,12 @@ import {
   BlackjackState,
 } from '../blackjack/blackjackEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
+import { NpcSeatInfo } from '../world3d/types';
+import {
+  bindNpcSeatsEvents,
+  renderNpcSeatsButton,
+  renderNpcSeatsModal,
+} from './npcSeatPanel';
 
 const FISH_CHIP_SVG = `
   <svg class="fish-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -31,6 +37,7 @@ export class BlackjackHud {
 
   private active = false;
   private showRules = false;
+  private showNpcModal = false;
   private dealerTimer: number | null = null;
   private lastPaidHand = 0;
 
@@ -72,6 +79,7 @@ export class BlackjackHud {
     if (!isActive) {
       this.clearDealerTimer();
       this.showRules = false;
+      this.showNpcModal = false;
     } else {
       const state = this.bjEngine.getState();
       this.callbacks.onStateSync(state, this.pokerEngine.getHumanChips());
@@ -138,7 +146,10 @@ export class BlackjackHud {
       if (!this.active) return;
 
       if (e.key === 'Escape') {
-        if (this.showRules) {
+        if (this.showNpcModal) {
+          this.showNpcModal = false;
+          this.render(this.bjEngine.getState());
+        } else if (this.showRules) {
           this.showRules = false;
           this.render(this.bjEngine.getState());
         } else if (!this.bjEngine.isHandActive()) {
@@ -147,7 +158,7 @@ export class BlackjackHud {
         return;
       }
 
-      if (this.showRules) return;
+      if (this.showRules || this.showNpcModal) return;
 
       const state = this.bjEngine.getState();
       if (state.phase === 'betting' || state.phase === 'resolved') {
@@ -287,6 +298,25 @@ export class BlackjackHud {
       `;
     }
 
+    const outcomeLabels: Record<string, string> = {
+      blackjack: 'Blackjack!',
+      win: 'Ganó',
+      lose: 'Perdió',
+      bust: 'Se pasó',
+      push: 'Empate',
+    };
+    const npcSeats: NpcSeatInfo[] = state.npcSeats.map((npc) => ({
+      game: 'blackjack',
+      seatIndex: npc.seatIndex,
+      seatLabel: npc.seatLabel,
+      npcName: npc.name,
+      occupied: npc.occupied,
+      extraInfo:
+        npc.cards.length > 0
+          ? `Mano: ${npc.score.total}${npc.outcome !== 'none' ? ` · ${outcomeLabels[npc.outcome] ?? ''}` : ''}`
+          : 'Jugará en la siguiente mano',
+    }));
+
     this.root.innerHTML = `
       <div class="slots-hud-shell">
         <header class="top-hud fp-top-hud">
@@ -307,6 +337,7 @@ export class BlackjackHud {
           </div>
 
           <div class="hud-actions">
+            ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
             <button class="standup-btn" data-bj-action="stand-up" ${handActive ? 'disabled' : ''} title="${handActive ? 'Termina la mano para levantarte' : 'Volver al salón 3D (Esc)'}">
               <span>← Levantarse</span>
               <kbd>Esc</kbd>
@@ -324,6 +355,12 @@ export class BlackjackHud {
           ${dockControlsHtml}
         </footer>
 
+        ${renderNpcSeatsModal(
+          'Blackjack 3D',
+          npcSeats,
+          this.showNpcModal,
+          'Los pingüinos sentados reciben cartas reales del mismo zapato de 6 barajas.'
+        )}
         ${this.renderRulesModal()}
       </div>
     `;
@@ -381,6 +418,37 @@ export class BlackjackHud {
             break;
         }
       });
+    });
+
+    bindNpcSeatsEvents(this.root, {
+      onToggleOpen: () => {
+        this.sound.unlock();
+        this.showRules = false;
+        this.showNpcModal = !this.showNpcModal;
+        this.render(this.bjEngine.getState());
+      },
+      onClose: () => {
+        this.showNpcModal = false;
+        this.render(this.bjEngine.getState());
+      },
+      onSetSeat: (seatIndex, occupied) => {
+        this.sound.unlock();
+        if (this.bjEngine.setNpcOccupied(seatIndex, occupied)) {
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+        }
+      },
+      onSetAll: (occupied) => {
+        this.sound.unlock();
+        let changed = false;
+        for (const s of this.bjEngine.getNpcSeats()) {
+          if (this.bjEngine.setNpcOccupied(s.seatIndex, occupied)) changed = true;
+        }
+        if (changed) {
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+        }
+      },
     });
   }
 }

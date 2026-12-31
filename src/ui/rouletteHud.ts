@@ -6,9 +6,16 @@ import {
   ROULETTE_CHIP_VALUES,
   RouletteBetSpot,
   RouletteEngine,
+  RouletteNpcSeat,
   RouletteSpinResult,
 } from '../roulette/rouletteEngine';
 import { RouletteCameraFocus } from '../world3d/rouletteTable3D';
+import { NpcSeatInfo } from '../world3d/types';
+import {
+  bindNpcSeatsEvents,
+  renderNpcSeatsButton,
+  renderNpcSeatsModal,
+} from './npcSeatPanel';
 
 const FISH_CHIP_SVG = `
   <svg class="fish-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -24,6 +31,7 @@ export interface RouletteHudCallbacks {
   onStandUp: () => void;
   onSoundToggle: () => void;
   onSyncBets3D: (bets: PlacedBet[]) => void;
+  onSyncNpcSeats3D?: (seats: RouletteNpcSeat[]) => void;
   onStartSpin3D: (
     result: RouletteSpinResult,
     onComplete: (res: RouletteSpinResult) => void
@@ -40,9 +48,14 @@ export class RouletteHud {
 
   private active = false;
   private showRules = false;
+  private showNpcModal = false;
+  private removeMode = false;
   private hoveredSpot: RouletteBetSpot | null = null;
   private cameraFocus: RouletteCameraFocus = 'table';
-  private bannerText = 'Haz clic en el tapete 3D para apostar (clic izq. poner · der. quitar)';
+  private bannerText =
+    typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+      ? 'Toca el tapete 3D para apostar'
+      : 'Haz clic en el tapete 3D para apostar (clic izq. poner · der. quitar)';
   private bannerTier: 'idle' | 'spinning' | 'win' | 'lose' = 'idle';
 
   constructor(
@@ -66,10 +79,13 @@ export class RouletteHud {
     this.active = isActive;
     if (!isActive) {
       this.showRules = false;
+      this.showNpcModal = false;
+      this.removeMode = false;
       this.hoveredSpot = null;
       this.cameraFocus = 'table';
     } else {
       this.callbacks.onSyncBets3D(this.rouletteEngine.getBets());
+      this.callbacks.onSyncNpcSeats3D?.(this.rouletteEngine.getNpcSeats());
       this.render();
     }
   }
@@ -95,11 +111,13 @@ export class RouletteHud {
     if (!this.active || this.showRules || this.rouletteEngine.isSpinning()) return;
     this.sound.unlock();
 
-    if (button === 'right') {
+    if (button === 'right' || this.removeMode) {
       const refunded = this.rouletteEngine.removeChipFromSpot(spot.id);
       if (refunded > 0) {
         this.pokerEngine.adjustHumanChips(refunded);
         this.sound.playChipRemove();
+        this.bannerText = `Ficha retirada de ${spot.label}`;
+        this.bannerTier = 'idle';
         this.callbacks.onSyncBets3D(this.rouletteEngine.getBets());
         this.render();
       }
@@ -127,8 +145,10 @@ export class RouletteHud {
     if (this.rouletteEngine.getTotalBet() <= 0) return;
 
     this.sound.unlock();
+    this.removeMode = false;
     const result = this.rouletteEngine.startSpin();
     if (!result) return;
+    this.callbacks.onSyncNpcSeats3D?.(this.rouletteEngine.getNpcSeats());
 
     this.bannerText = 'No va más — ¡Girando la Ruleta Europea!';
     this.bannerTier = 'spinning';
@@ -180,7 +200,10 @@ export class RouletteHud {
       if (!this.active) return;
 
       if (e.key === 'Escape') {
-        if (this.showRules) {
+        if (this.showNpcModal) {
+          this.showNpcModal = false;
+          this.render();
+        } else if (this.showRules) {
           this.showRules = false;
           this.render();
         } else {
@@ -189,7 +212,7 @@ export class RouletteHud {
         return;
       }
 
-      if (this.showRules) return;
+      if (this.showRules || this.showNpcModal) return;
 
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
@@ -260,6 +283,20 @@ export class RouletteHud {
         ? 'tier-small'
         : 'tier-idle';
 
+    const npcSeats: NpcSeatInfo[] = this.rouletteEngine.getNpcSeats().map((npc) => ({
+      game: 'roulette',
+      seatIndex: npc.seatIndex,
+      seatLabel: npc.seatLabel,
+      npcName: npc.name,
+      occupied: npc.occupied,
+      extraInfo:
+        npc.lastStaked > 0
+          ? npc.lastPayout > 0
+            ? `Última ronda: +${npc.lastPayout}`
+            : 'Última ronda: sin premio'
+          : 'Apuesta junto a ti en cada giro',
+    }));
+
     this.root.innerHTML = `
       <div class="slots-hud-shell">
         <header class="top-hud fp-top-hud">
@@ -272,6 +309,7 @@ export class RouletteHud {
           </div>
 
           <div class="hud-actions">
+            ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
             <button class="standup-btn" data-rl-action="toggle-view" title="Alternar vista entre tapete y rueda (V)">
               <span>${this.cameraFocus === 'table' ? '🎡 Vista Rueda' : '🎯 Vista Tapete'}</span>
               <kbd>V</kbd>
@@ -314,6 +352,7 @@ export class RouletteHud {
             </div>
 
             <div class="rl-utility-btns">
+              <button class="btn-chip-preset rl-util ${this.removeMode ? 'is-active' : ''}" data-rl-action="toggle-remove" ${spinning || totalBet === 0 ? 'disabled' : ''} title="Toca una casilla del tapete para quitar fichas">${this.removeMode ? '✓ Quitar' : '− Quitar'}</button>
               <button class="btn-chip-preset rl-util" data-rl-action="undo" ${!this.rouletteEngine.canUndo() ? 'disabled' : ''} title="Deshacer última ficha (Z)">Deshacer</button>
               <button class="btn-chip-preset rl-util" data-rl-action="clear" ${spinning || totalBet === 0 ? 'disabled' : ''} title="Retirar todas las fichas">Limpiar</button>
               <button class="btn-chip-preset rl-util" data-rl-action="rebet" ${!this.rouletteEngine.canRebet() ? 'disabled' : ''} title="Repetir apuesta anterior">Repetir</button>
@@ -331,6 +370,12 @@ export class RouletteHud {
           </div>
         </footer>
 
+        ${renderNpcSeatsModal(
+          'Glacial Roulette',
+          npcSeats,
+          this.showNpcModal,
+          'Los pingüinos sentados apuestan contigo en cada giro y celebran sus aciertos.'
+        )}
         ${this.renderRulesModal()}
       </div>
     `;
@@ -357,6 +402,14 @@ export class RouletteHud {
           case 'spin':
             this.triggerSpin();
             break;
+          case 'toggle-remove':
+            this.removeMode = !this.removeMode;
+            this.bannerText = this.removeMode
+              ? 'Modo Quitar activo: toca una casilla para retirar fichas'
+              : 'Toca el tapete 3D para apostar';
+            this.bannerTier = 'idle';
+            this.render();
+            break;
           case 'undo': {
             const refund = this.rouletteEngine.undoLastChip();
             if (refund > 0) {
@@ -369,6 +422,7 @@ export class RouletteHud {
           }
           case 'clear': {
             const refund = this.rouletteEngine.clearAll();
+            this.removeMode = false;
             if (refund > 0) {
               this.pokerEngine.adjustHumanChips(refund);
               this.sound.playChipRemove();
@@ -427,6 +481,41 @@ export class RouletteHud {
             break;
         }
       });
+    });
+
+    bindNpcSeatsEvents(this.root, {
+      onToggleOpen: () => {
+        this.sound.unlock();
+        this.showRules = false;
+        this.showNpcModal = !this.showNpcModal;
+        this.render();
+      },
+      onClose: () => {
+        this.showNpcModal = false;
+        this.render();
+      },
+      onSetSeat: (seatIndex, occupied) => {
+        this.sound.unlock();
+        if (this.rouletteEngine.setNpcOccupied(seatIndex, occupied)) {
+          this.callbacks.onSyncNpcSeats3D?.(this.rouletteEngine.getNpcSeats());
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+          this.render();
+        }
+      },
+      onSetAll: (occupied) => {
+        this.sound.unlock();
+        let changed = false;
+        for (const s of this.rouletteEngine.getNpcSeats()) {
+          if (this.rouletteEngine.setNpcOccupied(s.seatIndex, occupied)) changed = true;
+        }
+        if (changed) {
+          this.callbacks.onSyncNpcSeats3D?.(this.rouletteEngine.getNpcSeats());
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+          this.render();
+        }
+      },
     });
   }
 }

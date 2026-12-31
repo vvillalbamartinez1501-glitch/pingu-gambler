@@ -1,6 +1,12 @@
 import { SoundEngine } from '../audio/soundEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { SLOT_SYMBOLS, SlotsEngine, SpinOutcome } from '../slots/slotsEngine';
+import { NpcSeatInfo } from '../world3d/types';
+import {
+  bindNpcSeatsEvents,
+  renderNpcSeatsButton,
+  renderNpcSeatsModal,
+} from './npcSeatPanel';
 
 const FISH_CHIP_SVG = `
   <svg class="fish-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -16,6 +22,8 @@ export interface SlotsHudCallbacks {
   onExit: () => void;
   onSoundToggle: () => void;
   onStartSpin3D: (outcome: SpinOutcome, onFinished: (outcome: SpinOutcome) => void) => void;
+  getNpcSeats?: () => NpcSeatInfo[];
+  onSetNpcOccupied?: (seatIndex: number, occupied: boolean) => boolean;
 }
 
 export class SlotsHud {
@@ -27,7 +35,11 @@ export class SlotsHud {
 
   private active = false;
   private showPaytable = false;
-  private bannerText = 'Pulsa Espacio o tira de la palanca 3D';
+  private showNpcModal = false;
+  private bannerText =
+    typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+      ? 'Pulsa Tirar o desliza la palanca 3D'
+      : 'Pulsa Espacio o tira de la palanca 3D';
   private bannerTier: 'idle' | 'spinning' | 'none' | 'small' | 'big' | 'jackpot' = 'idle';
 
   constructor(
@@ -51,6 +63,7 @@ export class SlotsHud {
     this.active = isActive;
     if (!isActive) {
       this.showPaytable = false;
+      this.showNpcModal = false;
     } else {
       this.render();
     }
@@ -102,7 +115,10 @@ export class SlotsHud {
       if (!this.active) return;
 
       if (e.key === 'Escape') {
-        if (this.showPaytable) {
+        if (this.showNpcModal) {
+          this.showNpcModal = false;
+          this.render();
+        } else if (this.showPaytable) {
           this.showPaytable = false;
           this.render();
         } else if (!this.slotsEngine.isSpinning()) {
@@ -111,7 +127,7 @@ export class SlotsHud {
         return;
       }
 
-      if (this.showPaytable) return;
+      if (this.showPaytable || this.showNpcModal) return;
 
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
@@ -157,6 +173,8 @@ export class SlotsHud {
     const isMuted = this.sound.isMuted();
     const needsRebuy = chips < bet && !spinning;
 
+    const npcSeats = this.callbacks.getNpcSeats?.() ?? [];
+
     this.root.innerHTML = `
       <div class="slots-hud-shell">
         <header class="top-hud fp-top-hud">
@@ -165,6 +183,7 @@ export class SlotsHud {
           </div>
 
           <div class="hud-actions">
+            ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
             <button class="standup-btn" data-slot-action="exit" ${spinning ? 'disabled' : ''} title="Volver al salón 3D (Esc)">
               <span>← Salir</span>
               <kbd>Esc</kbd>
@@ -206,6 +225,12 @@ export class SlotsHud {
           </div>
         </footer>
 
+        ${renderNpcSeatsModal(
+          'Glacial Slots',
+          npcSeats,
+          this.showNpcModal,
+          'Los pingüinos sentados en las máquinas vecinas juegan a la vez cuando tiras de la palanca.'
+        )}
         ${this.renderPaytableModal()}
       </div>
     `;
@@ -258,6 +283,39 @@ export class SlotsHud {
             break;
         }
       });
+    });
+
+    bindNpcSeatsEvents(this.root, {
+      onToggleOpen: () => {
+        this.sound.unlock();
+        this.showPaytable = false;
+        this.showNpcModal = !this.showNpcModal;
+        this.render();
+      },
+      onClose: () => {
+        this.showNpcModal = false;
+        this.render();
+      },
+      onSetSeat: (seatIndex, occupied) => {
+        this.sound.unlock();
+        if (this.callbacks.onSetNpcOccupied?.(seatIndex, occupied)) {
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+          this.render();
+        }
+      },
+      onSetAll: (occupied) => {
+        this.sound.unlock();
+        let changed = false;
+        for (const s of this.callbacks.getNpcSeats?.() ?? []) {
+          if (this.callbacks.onSetNpcOccupied?.(s.seatIndex, occupied)) changed = true;
+        }
+        if (changed) {
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+          this.render();
+        }
+      },
     });
   }
 }

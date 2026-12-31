@@ -13,7 +13,8 @@ export type BlackjackEventType =
   | 'dealer_hit'
   | 'resolved'
   | 'bet_changed'
-  | 'reshuffle';
+  | 'reshuffle'
+  | 'seat_changed';
 
 export interface BlackjackEvent {
   type: BlackjackEventType;
@@ -26,6 +27,17 @@ export interface HandScore {
   isBlackjack: boolean;
   isBust: boolean;
   canSplit: boolean;
+}
+
+export interface BlackjackNpcSeat {
+  seatIndex: number;
+  seatLabel: string;
+  name: string;
+  occupied: boolean;
+  cards: Card[];
+  score: HandScore;
+  outcome: BlackjackOutcome;
+  bet: number;
 }
 
 export interface BlackjackState {
@@ -44,6 +56,7 @@ export interface BlackjackState {
   statusMessage: string;
   canDouble: boolean;
   shoeRemaining: number;
+  npcSeats: BlackjackNpcSeat[];
 }
 
 export const BJ_BET_STEPS = [10, 20, 50, 100, 250];
@@ -104,7 +117,47 @@ export class BlackjackEngine {
       statusMessage: 'Ajusta tu apuesta y pulsa Repartir',
       canDouble: false,
       shoeRemaining: this.shoe.length,
+      npcSeats: [
+        {
+          seatIndex: 0,
+          seatLabel: 'Silla Izq.',
+          name: 'Lady Frost',
+          occupied: true,
+          cards: [],
+          score: scoreBlackjackHand([]),
+          outcome: 'none',
+          bet: 0,
+        },
+        {
+          seatIndex: 1,
+          seatLabel: 'Silla Der.',
+          name: 'Chill Bill',
+          occupied: true,
+          cards: [],
+          score: scoreBlackjackHand([]),
+          outcome: 'none',
+          bet: 0,
+        },
+      ],
     };
+  }
+
+  public getNpcSeats(): BlackjackNpcSeat[] {
+    return this.state.npcSeats;
+  }
+
+  public setNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    const npc = this.state.npcSeats[seatIndex];
+    if (!npc || npc.occupied === occupied) return false;
+    npc.occupied = occupied;
+    if (!occupied) {
+      npc.cards = [];
+      npc.score = scoreBlackjackHand([]);
+      npc.outcome = 'none';
+      npc.bet = 0;
+    }
+    this.emit({ type: 'seat_changed' });
+    return true;
   }
 
   public getState(): BlackjackState {
@@ -193,6 +246,21 @@ export class BlackjackEngine {
 
     this.state.playerCards = [p1, p2];
     this.state.dealerCards = [d1, d2];
+
+    // Deal 2 cards from the same 6-deck shoe to each occupied NPC chair
+    for (const npc of this.state.npcSeats) {
+      npc.outcome = 'none';
+      if (npc.occupied) {
+        npc.bet = Math.min(50, Math.max(10, bet));
+        npc.cards = [this.drawCard(), this.drawCard()];
+        npc.score = scoreBlackjackHand(npc.cards);
+      } else {
+        npc.bet = 0;
+        npc.cards = [];
+        npc.score = scoreBlackjackHand([]);
+      }
+    }
+
     this.recomputeScores(availableChips - bet);
 
     // Check immediate Natural Blackjack
@@ -312,11 +380,40 @@ export class BlackjackEngine {
     return false;
   }
 
+  private playNpcHandsAndResolve(): void {
+    const d = this.state.dealerScore;
+    for (const npc of this.state.npcSeats) {
+      if (!npc.occupied || npc.cards.length === 0) {
+        npc.outcome = 'none';
+        continue;
+      }
+      // Simple Blackjack NPC strategy: hit until 17+
+      while (!npc.score.isBust && npc.score.total < 17) {
+        npc.cards.push(this.drawCard());
+        npc.score = scoreBlackjackHand(npc.cards);
+      }
+      if (npc.score.isBust) {
+        npc.outcome = 'bust';
+      } else if (npc.score.isBlackjack && !d.isBlackjack) {
+        npc.outcome = 'blackjack';
+      } else if (d.isBlackjack && !npc.score.isBlackjack) {
+        npc.outcome = 'lose';
+      } else if (d.isBust || npc.score.total > d.total) {
+        npc.outcome = 'win';
+      } else if (npc.score.total < d.total) {
+        npc.outcome = 'lose';
+      } else {
+        npc.outcome = 'push';
+      }
+    }
+  }
+
   private resolveHand(): void {
     const p = this.state.playerScore;
     const d = this.state.dealerScore;
     const bet = this.state.activeBet;
 
+    this.playNpcHandsAndResolve();
     this.state.phase = 'resolved';
 
     if (p.isBlackjack && !d.isBlackjack) {

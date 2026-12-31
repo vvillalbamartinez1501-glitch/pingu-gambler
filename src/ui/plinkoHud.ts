@@ -7,6 +7,12 @@ import {
   PlinkoRows,
 } from '../plinko/plinkoEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
+import { NpcSeatInfo } from '../world3d/types';
+import {
+  bindNpcSeatsEvents,
+  renderNpcSeatsButton,
+  renderNpcSeatsModal,
+} from './npcSeatPanel';
 
 const FISH_CHIP_SVG = `
   <svg class="fish-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -22,6 +28,8 @@ export interface PlinkoHudCallbacks {
   onStandUp: () => void;
   onSoundToggle: () => void;
   onLayoutChange: () => void;
+  getNpcSeats?: () => NpcSeatInfo[];
+  onSetNpcOccupied?: (seatIndex: number, occupied: boolean) => boolean;
 }
 
 export class PlinkoHud {
@@ -33,7 +41,11 @@ export class PlinkoHud {
 
   private active = false;
   private showRules = false;
-  private bannerText = 'Pulsa Espacio o haz clic en la parte superior del tablero para soltar bolas';
+  private showNpcModal = false;
+  private bannerText =
+    typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+      ? 'Pulsa Soltar Bola o toca lo alto del tablero'
+      : 'Pulsa Espacio o haz clic en la parte superior del tablero para soltar bolas';
   private bannerTier: 'idle' | 'small' | 'big' | 'jackpot' = 'idle';
 
   constructor(
@@ -57,6 +69,7 @@ export class PlinkoHud {
     this.active = isActive;
     if (!isActive) {
       this.showRules = false;
+      this.showNpcModal = false;
     } else {
       this.render();
     }
@@ -122,7 +135,10 @@ export class PlinkoHud {
       if (!this.active) return;
 
       if (e.key === 'Escape') {
-        if (this.showRules) {
+        if (this.showNpcModal) {
+          this.showNpcModal = false;
+          this.render();
+        } else if (this.showRules) {
           this.showRules = false;
           this.render();
         } else if (!this.plinkoEngine.hasActiveBalls()) {
@@ -131,7 +147,7 @@ export class PlinkoHud {
         return;
       }
 
-      if (this.showRules) return;
+      if (this.showRules || this.showNpcModal) return;
 
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
@@ -206,6 +222,8 @@ export class PlinkoHud {
       high: 'Alto',
     };
 
+    const npcSeats = this.callbacks.getNpcSeats?.() ?? [];
+
     this.root.innerHTML = `
       <div class="slots-hud-shell">
         <header class="top-hud fp-top-hud">
@@ -217,6 +235,7 @@ export class PlinkoHud {
           </div>
 
           <div class="hud-actions">
+            ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
             <button class="standup-btn" data-pl-action="stand-up" ${hasBalls ? 'disabled' : ''} title="${hasBalls ? 'Espera a que caigan las bolas activas' : 'Volver al salón 3D (Esc)'}">
               <span>← Levantarse</span>
               <kbd>Esc</kbd>
@@ -273,6 +292,12 @@ export class PlinkoHud {
           </div>
         </footer>
 
+        ${renderNpcSeatsModal(
+          'Glacial Plinko',
+          npcSeats,
+          this.showNpcModal,
+          'Elige qué pingüinos se sientan a animar junto al muro de Plinko.'
+        )}
         ${this.renderRulesModal()}
       </div>
     `;
@@ -345,6 +370,39 @@ export class PlinkoHud {
             break;
         }
       });
+    });
+
+    bindNpcSeatsEvents(this.root, {
+      onToggleOpen: () => {
+        this.sound.unlock();
+        this.showRules = false;
+        this.showNpcModal = !this.showNpcModal;
+        this.render();
+      },
+      onClose: () => {
+        this.showNpcModal = false;
+        this.render();
+      },
+      onSetSeat: (seatIndex, occupied) => {
+        this.sound.unlock();
+        if (this.callbacks.onSetNpcOccupied?.(seatIndex, occupied)) {
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+          this.render();
+        }
+      },
+      onSetAll: (occupied) => {
+        this.sound.unlock();
+        let changed = false;
+        for (const s of this.callbacks.getNpcSeats?.() ?? []) {
+          if (this.callbacks.onSetNpcOccupied?.(s.seatIndex, occupied)) changed = true;
+        }
+        if (changed) {
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+          this.render();
+        }
+      },
     });
   }
 }

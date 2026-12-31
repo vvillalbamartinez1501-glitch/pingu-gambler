@@ -19,7 +19,28 @@ export type WorldMode =
   | 'plinko'
   | 'transition_to_explore';
 
-export type InteractZone = 'poker' | 'slots' | 'blackjack' | 'roulette' | 'plinko' | null;
+export type GameId = 'poker' | 'blackjack' | 'roulette' | 'slots' | 'plinko';
+
+export type InteractZone = GameId | null;
+
+export interface NpcSeatInfo {
+  game: GameId;
+  seatIndex: number;
+  seatLabel: string;
+  npcName: string;
+  occupied: boolean;
+  extraInfo?: string;
+}
+
+export interface WorldChairTarget {
+  game: GameId;
+  gameLabel: string;
+  seatIndex: number;
+  seatLabel: string;
+  npcName: string;
+  occupied: boolean;
+  worldPos: THREE.Vector3;
+}
 
 export interface CircleCollider {
   kind: 'circle';
@@ -38,14 +59,31 @@ export interface BoxCollider {
 
 export type Collider = CircleCollider | BoxCollider;
 
+export type EntityZone = 'ambient' | 'poker' | 'slots' | 'blackjack' | 'roulette' | 'plinko';
+
 export interface AnimatedEntity {
+  zone?: EntityZone;
   update: (elapsed: number, dt: number) => void;
+}
+
+export interface SlotsNpcController {
+  getNpcSeats: () => Array<{ seatIndex: number; seatLabel: string; npcName: string; occupied: boolean }>;
+  setNpcOccupied: (seatIndex: number, occupied: boolean) => boolean;
+  getNpcChairWorldPositions: () => Array<{
+    seatIndex: number;
+    seatLabel: string;
+    npcName: string;
+    occupied: boolean;
+    worldPos: THREE.Vector3;
+  }>;
+  triggerSeatedNpcSpins: () => void;
 }
 
 export interface LoungeSceneData {
   colliders: Collider[];
   arenaRadius: number;
   animatedEntities: AnimatedEntity[];
+  tableSpot: THREE.SpotLight;
   pokerTable: PokerTable3D;
   pokerTableCenter: THREE.Vector3;
   pokerInteractRadius: number;
@@ -60,6 +98,7 @@ export interface LoungeSceneData {
   slotsCameraPos: THREE.Vector3;
   slotsCameraLookAt: THREE.Vector3;
   slotsBeaconRing: THREE.Mesh;
+  slotsNpcController: SlotsNpcController;
   blackjackTable: BlackjackTable3D;
   blackjackCenter: THREE.Vector3;
   blackjackInteractRadius: number;

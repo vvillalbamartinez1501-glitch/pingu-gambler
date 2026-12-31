@@ -187,4 +187,35 @@ describe('PokerEngine flow', () => {
     const totalChips = finalState.players.reduce((sum, p) => sum + p.chips, 0);
     expect(totalChips).toBe(5000);
   });
+
+  it('allows kicking and calling NPC penguins to customize active opponents', () => {
+    const engine = new PokerEngine(false);
+    expect(engine.getSeatedNpcCount()).toBe(4);
+
+    // Kick 3 bots -> heads-up match (human + 1 bot)
+    expect(engine.setSeatOccupied(2, false)).toBe(true);
+    expect(engine.setSeatOccupied(3, false)).toBe(true);
+    expect(engine.setSeatOccupied(4, false)).toBe(true);
+    expect(engine.getSeatedNpcCount()).toBe(1);
+    expect(engine.canStartNextHand()).toBe(true);
+
+    expect(engine.startNewHand()).toBe(true);
+    const state = engine.getState();
+    expect(state.players[0].holeCards).toHaveLength(2);
+    expect(state.players[1].holeCards).toHaveLength(2);
+    expect(state.players[2].holeCards).toHaveLength(0);
+    expect(state.players[3].holeCards).toHaveLength(0);
+    expect(state.players[4].holeCards).toHaveLength(0);
+
+    // Kicking the last remaining opponent mid-hand resolves the hand cleanly to showdown
+    expect(engine.setSeatOccupied(1, false)).toBe(true);
+    expect(engine.getSeatedNpcCount()).toBe(0);
+    expect(engine.getState().street).toBe('showdown');
+    expect(engine.canStartNextHand()).toBe(false);
+
+    // Calling a penguin back enables dealing again
+    expect(engine.setSeatOccupied(2, true)).toBe(true);
+    expect(engine.getSeatedNpcCount()).toBe(1);
+    expect(engine.canStartNextHand()).toBe(true);
+  });
 });

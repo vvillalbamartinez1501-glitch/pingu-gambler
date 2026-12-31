@@ -2,6 +2,12 @@ import { SoundEngine } from '../audio/soundEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { GameState, Player } from '../poker/types';
 import { SeatScreenAnchor } from '../world3d/pokerTable3D';
+import { NpcSeatInfo } from '../world3d/types';
+import {
+  bindNpcSeatsEvents,
+  renderNpcSeatsButton,
+  renderNpcSeatsModal,
+} from './npcSeatPanel';
 
 const FISH_CHIP_SVG = `
   <svg class="fish-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -33,8 +39,11 @@ export class PokerHud {
   private runoutTimer: number | null = null;
   private raiseValue = 0;
   private showRulesModal = false;
+  private showNpcModal = false;
   private active = false;
   private lastAnchors: SeatScreenAnchor[] = [];
+  private readonly rivalTagEls = new Map<number, HTMLElement>();
+  private readonly lastAnchorTransform = new Map<number, string>();
 
   constructor(
     root: HTMLElement,
@@ -65,7 +74,7 @@ export class PokerHud {
     this.active = isActive;
     if (isActive) {
       const state = this.engine.getState();
-      if (state.street === 'idle') {
+      if (state.street === 'idle' && this.engine.canStartNextHand()) {
         this.engine.startNewHand();
       } else {
         this.render(state);
@@ -74,6 +83,7 @@ export class PokerHud {
     } else {
       this.clearTimers();
       this.showRulesModal = false;
+      this.showNpcModal = false;
     }
   }
 
@@ -81,20 +91,38 @@ export class PokerHud {
     this.render(this.engine.getState());
   }
 
-  /** Updates projected 2D coordinates of rival nameplates at 60 FPS without DOM rebuilds */
+  /** Updates projected 2D coordinates of rival nameplates at 60 FPS with cached DOM refs */
   public updateSeatAnchors(anchors: SeatScreenAnchor[]): void {
     this.lastAnchors = anchors;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const isCompact = vw <= 640;
+    const padX = isCompact ? Math.min(54, Math.max(40, vw * 0.14)) : 84;
+    const topEl = this.root.querySelector<HTMLElement>('.fp-top-hud');
+    const dockEl = this.root.querySelector<HTMLElement>('.fp-betting-dock');
+    const minY = Math.max(isCompact ? 110 : 122, (topEl?.offsetHeight ?? 96) + (isCompact ? 54 : 62));
+    const maxY = Math.max(minY + 24, vh - (dockEl?.offsetHeight ?? 140) - 10);
+
     for (const a of anchors) {
-      const el = this.root.querySelector<HTMLElement>(`.rival-tag[data-seat="${a.seatIndex}"]`);
-      if (!el) continue;
+      let el = this.rivalTagEls.get(a.seatIndex);
+      if (!el) {
+        const found = this.root.querySelector<HTMLElement>(`.rival-tag[data-seat="${a.seatIndex}"]`);
+        if (!found) continue;
+        this.rivalTagEls.set(a.seatIndex, found);
+        el = found;
+      }
       if (!a.visible) {
-        el.style.opacity = '0';
+        if (el.style.opacity !== '0') el.style.opacity = '0';
         continue;
       }
-      const clampedX = Math.max(84, Math.min(window.innerWidth - 84, a.x));
-      const clampedY = Math.max(122, Math.min(window.innerHeight - 160, a.y));
-      el.style.transform = `translate3d(${clampedX}px, ${clampedY}px, 0) translate(-50%, -100%)`;
-      el.style.opacity = '';
+      const clampedX = Math.round(Math.max(padX, Math.min(vw - padX, a.x)) * 2) * 0.5;
+      const clampedY = Math.round(Math.max(minY, Math.min(maxY, a.y)) * 2) * 0.5;
+      const nextTransform = `translate3d(${clampedX}px, ${clampedY}px, 0) translate(-50%, -100%)`;
+      if (this.lastAnchorTransform.get(a.seatIndex) !== nextTransform) {
+        this.lastAnchorTransform.set(a.seatIndex, nextTransform);
+        el.style.transform = nextTransform;
+      }
+      if (el.style.opacity !== '') el.style.opacity = '';
     }
   }
 
@@ -103,7 +131,10 @@ export class PokerHud {
       if (!this.active) return;
 
       if (e.key === 'Escape') {
-        if (this.showRulesModal) {
+        if (this.showNpcModal) {
+          this.showNpcModal = false;
+          this.render(this.engine.getState());
+        } else if (this.showRulesModal) {
           this.showRulesModal = false;
           this.render(this.engine.getState());
         } else {
@@ -112,7 +143,7 @@ export class PokerHud {
         return;
       }
 
-      if (this.showRulesModal) return;
+      if (this.showRulesModal || this.showNpcModal) return;
 
       const state = this.engine.getState();
       if (state.street === 'showdown') {
@@ -206,7 +237,7 @@ export class PokerHud {
   }
 
   private renderRivalTag(player: Player, state: GameState): string {
-    if (player.isHuman || player.eliminated) return '';
+    if (player.isHuman || !player.seated || player.eliminated) return '';
 
     const isActive = state.activePlayerIndex === player.seatIndex && state.street !== 'showdown';
     const isDealer = state.dealerIndex === player.seatIndex;
@@ -266,6 +297,15 @@ export class PokerHud {
     `;
 
     if (state.street === 'idle') {
+      if (this.engine.getSeatedNpcCount() === 0) {
+        return `
+          ${selfSummary}
+          <div class="dock-inner dock-center">
+            <div class="dock-message">No hay pingüinos sentados en la mesa</div>
+            <button class="btn btn-gold btn-lg" data-npc-action="toggle-panel">🐧 Llamar Pingüinos</button>
+          </div>
+        `;
+      }
       return `
         ${selfSummary}
         <div class="dock-inner dock-center">
@@ -275,6 +315,15 @@ export class PokerHud {
     }
 
     if (state.street === 'showdown') {
+      if (this.engine.getSeatedNpcCount() === 0) {
+        return `
+          ${selfSummary}
+          <div class="dock-inner dock-center">
+            <div class="dock-message">Mesa vacía — llama al menos a 1 pingüino para seguir</div>
+            <button class="btn btn-gold btn-lg" data-npc-action="toggle-panel">🐧 Llamar Pingüinos</button>
+          </div>
+        `;
+      }
       if (this.engine.isHumanBusted()) {
         return `
           ${selfSummary}
@@ -436,6 +485,16 @@ export class PokerHud {
           </div>`
         : '';
 
+    const seatLabels = ['', 'Silla Oeste', 'Silla Noroeste', 'Silla Noreste', 'Silla Este'];
+    const npcSeats: NpcSeatInfo[] = state.players.slice(1).map((p) => ({
+      game: 'poker',
+      seatIndex: p.seatIndex,
+      seatLabel: seatLabels[p.seatIndex] ?? `Silla ${p.seatIndex}`,
+      npcName: p.name,
+      occupied: p.seated,
+      extraInfo: `${p.chips.toLocaleString('es-ES')} peces${p.seated && p.eliminated ? ' · Entra en la siguiente mano' : ''}`,
+    }));
+
     this.root.innerHTML = `
       <div class="fp-poker-hud">
         <div class="rival-tags-layer">
@@ -454,6 +513,7 @@ export class PokerHud {
           </div>
 
           <div class="hud-actions">
+            ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
             <button class="standup-btn" data-action="stand-up" title="Volver a caminar por el casino (Esc)">
               <span>← Levantarse</span>
               <kbd>Esc</kbd>
@@ -475,9 +535,18 @@ export class PokerHud {
           ${this.renderBettingDock(state)}
         </footer>
 
+        ${renderNpcSeatsModal(
+          "Texas Hold'em",
+          npcSeats,
+          this.showNpcModal,
+          'Puedes echar o llamar pingüinos en cualquier momento. Necesitas al menos 1 NPC sentado para repartir.'
+        )}
         ${this.renderRulesModal()}
       </div>
     `;
+
+    this.rivalTagEls.clear();
+    this.lastAnchorTransform.clear();
 
     if (this.lastAnchors.length > 0) {
       this.updateSeatAnchors(this.lastAnchors);
@@ -563,6 +632,37 @@ export class PokerHud {
         this.sound.unlock();
         updateRaiseUi(Number(btn.dataset.preset));
       });
+    });
+
+    bindNpcSeatsEvents(this.root, {
+      onToggleOpen: () => {
+        this.sound.unlock();
+        this.showRulesModal = false;
+        this.showNpcModal = !this.showNpcModal;
+        this.render(this.engine.getState());
+      },
+      onClose: () => {
+        this.showNpcModal = false;
+        this.render(this.engine.getState());
+      },
+      onSetSeat: (seatIndex, occupied) => {
+        this.sound.unlock();
+        if (this.engine.setSeatOccupied(seatIndex, occupied)) {
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+        }
+      },
+      onSetAll: (occupied) => {
+        this.sound.unlock();
+        let changed = false;
+        for (let i = 1; i <= 4; i++) {
+          if (this.engine.setSeatOccupied(i, occupied)) changed = true;
+        }
+        if (changed) {
+          if (occupied) this.sound.playChipBet();
+          else this.sound.playFold();
+        }
+      },
     });
   }
 }

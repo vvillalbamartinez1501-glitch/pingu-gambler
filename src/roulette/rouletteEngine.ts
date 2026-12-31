@@ -43,6 +43,17 @@ export interface PlacedBet {
   amount: number;
 }
 
+export interface RouletteNpcSeat {
+  seatIndex: number;
+  seatLabel: string;
+  name: string;
+  occupied: boolean;
+  accentColor: string;
+  bets: PlacedBet[];
+  lastStaked: number;
+  lastPayout: number;
+}
+
 export interface RouletteSpinResult {
   winningNumber: number;
   winningColor: PocketColor;
@@ -185,6 +196,44 @@ export class RouletteEngine {
   private previousRoundBets: PlacedBet[] = [];
   private recentNumbers: number[] = [];
   private lastResult: RouletteSpinResult | null = null;
+  private npcSeats: RouletteNpcSeat[] = [
+    {
+      seatIndex: 0,
+      seatLabel: 'Silla Rueda (Izq.)',
+      name: 'Lady Frost',
+      occupied: true,
+      accentColor: '#7dd3fc',
+      bets: [],
+      lastStaked: 0,
+      lastPayout: 0,
+    },
+    {
+      seatIndex: 1,
+      seatLabel: 'Silla Tapete (Der.)',
+      name: 'Chill Bill',
+      occupied: true,
+      accentColor: '#fb7185',
+      bets: [],
+      lastStaked: 0,
+      lastPayout: 0,
+    },
+  ];
+
+  public getNpcSeats(): RouletteNpcSeat[] {
+    return this.npcSeats;
+  }
+
+  public setNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    const npc = this.npcSeats[seatIndex];
+    if (!npc || npc.occupied === occupied) return false;
+    npc.occupied = occupied;
+    if (!occupied) {
+      npc.bets = [];
+      npc.lastStaked = 0;
+      npc.lastPayout = 0;
+    }
+    return true;
+  }
 
   public getSelectedChip(): number {
     return this.selectedChip;
@@ -381,6 +430,35 @@ export class RouletteEngine {
 
     const result = this.evaluateNumber(winningNumber);
     this.lastResult = result;
+
+    // Generate & evaluate bets for each occupied NPC chair
+    const outsideChoices: Array<'red' | 'black' | 'even' | 'odd' | 'low' | 'high'> = [
+      'red',
+      'black',
+      'even',
+      'odd',
+      'low',
+      'high',
+    ];
+    for (const npc of this.npcSeats) {
+      if (!npc.occupied) {
+        npc.bets = [];
+        npc.lastStaked = 0;
+        npc.lastPayout = 0;
+        continue;
+      }
+      const kind = outsideChoices[Math.floor(Math.random() * outsideChoices.length)];
+      const favNum = Math.floor(Math.random() * 37);
+      const b1: PlacedBet = { spot: createStandardBetSpot(kind, []), amount: 25 };
+      const b2: PlacedBet = { spot: createStandardBetSpot('straight', [favNum]), amount: 5 };
+      npc.bets = [b1, b2];
+      npc.lastStaked = 30;
+      npc.lastPayout = npc.bets.reduce(
+        (sum, b) => (b.spot.numbers.includes(winningNumber) ? sum + b.amount * (b.spot.payoutToOne + 1) : sum),
+        0
+      );
+    }
+
     return result;
   }
 

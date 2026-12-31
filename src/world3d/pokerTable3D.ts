@@ -1,10 +1,18 @@
 import * as THREE from 'three';
-import { GameEvent, GameState, PenguinAccessory } from '../poker/types';
+import { GameEvent, GameState, PenguinAccessory, Street } from '../poker/types';
 import { CardMesh } from './cardMesh';
 import { ChipFlightManager, ChipStack3D } from './chipStack3D';
 import { PenguinModel } from './penguinModel';
 
 const FELT_Y = 1.045;
+const COMMUNITY_CARD_SCALE = 1.42;
+const COMMUNITY_CARD_SPACING = 0.6;
+const COMMUNITY_CARD_Y = FELT_Y + 0.135;
+const COMMUNITY_CARD_Z = 0.08;
+const COMMUNITY_CARD_TILT = 0.32;
+
+const HUMAN_CARD_SCALE = 1.24;
+const BOT_CARD_SCALE = 1.12;
 
 export interface PokerTable3DAudioHooks {
   onCardSlide?: () => void;
@@ -26,6 +34,7 @@ interface Seat3DLayout {
   seatIndex: number;
   chairPos: THREE.Vector3;
   chipPos: THREE.Vector3;
+  betPos: THREE.Vector3;
   cardPositions: [THREE.Vector3, THREE.Vector3];
   cardFaceDownEuler: THREE.Euler;
   cardFaceUpEuler: THREE.Euler;
@@ -63,6 +72,7 @@ export class PokerTable3D {
   private readonly seats: Seat3DLayout[];
   private readonly botModels = new Map<number, PenguinModel>();
   private readonly seatChipStacks = new Map<number, ChipStack3D>();
+  private readonly seatBetStacks = new Map<number, ChipStack3D>();
   private readonly centerPotStack: ChipStack3D;
   private readonly chipFlights = new ChipFlightManager();
   private readonly dealerPuck: THREE.Mesh;
@@ -70,12 +80,15 @@ export class PokerTable3D {
 
   private readonly holeCardMeshes = new Map<string, CardMesh>();
   private readonly communityCardMeshes: CardMesh[] = [];
+  private readonly lastSeatBets = new Map<number, number>();
   private lastHandNumber = 0;
   private lastCommunityCount = 0;
   private lastShowdownHand = 0;
+  private lastStreet: Street = 'idle';
 
-  private readonly potCenterPos = new THREE.Vector3(0, FELT_Y, 0.42);
-  private readonly deckOriginPos = new THREE.Vector3(-1.58, FELT_Y + 0.08, -0.76);
+  // Center pot sits cleanly behind the community cards so it never blocks them
+  private readonly potCenterPos = new THREE.Vector3(0, FELT_Y, -0.84);
+  private readonly deckOriginPos = new THREE.Vector3(-1.72, FELT_Y + 0.08, -0.92);
   private readonly tempVec = new THREE.Vector3();
   private playerSeated = false;
 
@@ -88,70 +101,75 @@ export class PokerTable3D {
       {
         seatIndex: 0,
         chairPos: new THREE.Vector3(0, 0, 2.85),
-        chipPos: new THREE.Vector3(1.02, FELT_Y, 1.56),
+        chipPos: new THREE.Vector3(1.24, FELT_Y, 1.42),
+        betPos: new THREE.Vector3(0.86, FELT_Y, 0.96),
         cardPositions: [
-          new THREE.Vector3(-0.22, 1.32, 2.02),
-          new THREE.Vector3(0.22, 1.32, 2.02),
+          new THREE.Vector3(-0.27, 1.42, 1.88),
+          new THREE.Vector3(0.27, 1.42, 1.88),
         ],
         cardFaceDownEuler: new THREE.Euler(Math.PI, 0, 0),
-        // Tilted toward the player's first-person eyes (+Z)
-        cardFaceUpEuler: new THREE.Euler(0.95, 0, 0),
-        dealerPuckPos: new THREE.Vector3(-0.82, FELT_Y + 0.016, 1.48),
+        // Tilted directly toward the player's first-person eyes (+Z)
+        cardFaceUpEuler: new THREE.Euler(0.84, 0, 0),
+        dealerPuckPos: new THREE.Vector3(-0.88, FELT_Y + 0.016, 1.38),
       },
       // Seat 1: Sir Reginald (West-Northwest, clearly visible in first-person FOV)
       {
         seatIndex: 1,
         chairPos: new THREE.Vector3(-2.95, 0, -0.72),
-        chipPos: new THREE.Vector3(-1.92, FELT_Y, -0.22),
+        chipPos: new THREE.Vector3(-2.14, FELT_Y, -0.18),
+        betPos: new THREE.Vector3(-1.78, FELT_Y, 0.18),
         cardPositions: [
-          new THREE.Vector3(-1.98, FELT_Y + 0.006, -0.68),
-          new THREE.Vector3(-1.72, FELT_Y + 0.006, -0.96),
+          new THREE.Vector3(-2.06, FELT_Y + 0.008, -0.66),
+          new THREE.Vector3(-1.78, FELT_Y + 0.008, -0.98),
         ],
         cardFaceDownEuler: new THREE.Euler(Math.PI, Math.PI / 3, 0),
-        cardFaceUpEuler: new THREE.Euler(0, Math.PI / 3, 0),
-        dealerPuckPos: new THREE.Vector3(-1.68, FELT_Y + 0.016, 0.25),
+        cardFaceUpEuler: new THREE.Euler(0.42, Math.PI / 6, 0),
+        dealerPuckPos: new THREE.Vector3(-1.68, FELT_Y + 0.016, 0.56),
         accessory: 'tophat',
       },
       // Seat 2: Lady Frost (North-West / Top-Left)
       {
         seatIndex: 2,
         chairPos: new THREE.Vector3(-1.32, 0, -2.55),
-        chipPos: new THREE.Vector3(-1.18, FELT_Y, -1.32),
+        chipPos: new THREE.Vector3(-1.34, FELT_Y, -1.36),
+        betPos: new THREE.Vector3(-0.98, FELT_Y, -0.82),
         cardPositions: [
-          new THREE.Vector3(-0.76, FELT_Y + 0.006, -1.38),
-          new THREE.Vector3(-0.34, FELT_Y + 0.006, -1.38),
+          new THREE.Vector3(-0.82, FELT_Y + 0.008, -1.42),
+          new THREE.Vector3(-0.36, FELT_Y + 0.008, -1.42),
         ],
         cardFaceDownEuler: new THREE.Euler(Math.PI, 0, 0),
-        cardFaceUpEuler: new THREE.Euler(0, 0, 0),
-        dealerPuckPos: new THREE.Vector3(-1.45, FELT_Y + 0.016, -0.98),
+        cardFaceUpEuler: new THREE.Euler(0.44, 0, 0),
+        dealerPuckPos: new THREE.Vector3(-1.52, FELT_Y + 0.016, -0.98),
         accessory: 'monocle',
       },
       // Seat 3: Chill Bill (North-East / Top-Right)
       {
         seatIndex: 3,
         chairPos: new THREE.Vector3(1.32, 0, -2.55),
-        chipPos: new THREE.Vector3(1.18, FELT_Y, -1.32),
+        chipPos: new THREE.Vector3(1.34, FELT_Y, -1.36),
+        betPos: new THREE.Vector3(0.98, FELT_Y, -0.82),
         cardPositions: [
-          new THREE.Vector3(0.34, FELT_Y + 0.006, -1.38),
-          new THREE.Vector3(0.76, FELT_Y + 0.006, -1.38),
+          new THREE.Vector3(0.36, FELT_Y + 0.008, -1.42),
+          new THREE.Vector3(0.82, FELT_Y + 0.008, -1.42),
         ],
         cardFaceDownEuler: new THREE.Euler(Math.PI, 0, 0),
-        cardFaceUpEuler: new THREE.Euler(0, 0, 0),
-        dealerPuckPos: new THREE.Vector3(1.45, FELT_Y + 0.016, -0.98),
+        cardFaceUpEuler: new THREE.Euler(0.44, 0, 0),
+        dealerPuckPos: new THREE.Vector3(1.52, FELT_Y + 0.016, -0.98),
         accessory: 'sunglasses',
       },
       // Seat 4: Capitán Krill (East-Northeast, clearly visible in first-person FOV)
       {
         seatIndex: 4,
         chairPos: new THREE.Vector3(2.95, 0, -0.72),
-        chipPos: new THREE.Vector3(1.92, FELT_Y, -0.22),
+        chipPos: new THREE.Vector3(2.14, FELT_Y, -0.18),
+        betPos: new THREE.Vector3(1.78, FELT_Y, 0.18),
         cardPositions: [
-          new THREE.Vector3(1.72, FELT_Y + 0.006, -0.96),
-          new THREE.Vector3(1.98, FELT_Y + 0.006, -0.68),
+          new THREE.Vector3(1.78, FELT_Y + 0.008, -0.98),
+          new THREE.Vector3(2.06, FELT_Y + 0.008, -0.66),
         ],
         cardFaceDownEuler: new THREE.Euler(Math.PI, -Math.PI / 3, 0),
-        cardFaceUpEuler: new THREE.Euler(0, -Math.PI / 3, 0),
-        dealerPuckPos: new THREE.Vector3(1.68, FELT_Y + 0.016, 0.25),
+        cardFaceUpEuler: new THREE.Euler(0.42, -Math.PI / 6, 0),
+        dealerPuckPos: new THREE.Vector3(1.68, FELT_Y + 0.016, 0.56),
         accessory: 'bowtie',
       },
     ];
@@ -159,26 +177,39 @@ export class PokerTable3D {
     this.buildTableGeometry();
     this.buildSeatedPenguins();
 
-    // Chip stacks
+    // Bankroll stacks + individual per-player street bet stacks
     for (const seat of this.seats) {
-      const stack = new ChipStack3D(seat.chipPos, 7);
-      stack.setAmount(1000);
-      this.seatChipStacks.set(seat.seatIndex, stack);
-      this.group.add(stack.group);
+      const bankrollStack = new ChipStack3D(seat.chipPos, 8, { maxColumns: 4 });
+      bankrollStack.setAmount(1000);
+      this.seatChipStacks.set(seat.seatIndex, bankrollStack);
+      this.group.add(bankrollStack.group);
+
+      const betStack = new ChipStack3D(seat.betPos, 7, {
+        maxColumns: 3,
+        showLabel: true,
+      });
+      betStack.setAmount(0);
+      this.seatBetStacks.set(seat.seatIndex, betStack);
+      this.lastSeatBets.set(seat.seatIndex, 0);
+      this.group.add(betStack.group);
     }
 
-    this.centerPotStack = new ChipStack3D(this.potCenterPos, 9);
+    this.centerPotStack = new ChipStack3D(this.potCenterPos, 9, {
+      maxColumns: 6,
+      showLabel: true,
+      labelPrefix: 'BOTE ',
+    });
     this.centerPotStack.setAmount(0);
     this.group.add(this.centerPotStack.group);
     this.group.add(this.chipFlights.group);
 
     // 3D Brass Dealer Puck
     const puckGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.032, 20);
-    const puckSide = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.7 });
+    const puckSide = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.65 });
     const puckTop = new THREE.MeshStandardMaterial({
       map: createDealerPuckTexture(),
-      roughness: 0.25,
-      metalness: 0.4,
+      roughness: 0.45,
+      metalness: 0.25,
     });
     this.dealerPuck = new THREE.Mesh(puckGeo, [puckSide, puckTop, puckSide]);
     this.dealerPuck.position.copy(this.dealerPuckTarget);
@@ -194,13 +225,13 @@ export class PokerTable3D {
     });
     const matBrass = new THREE.MeshStandardMaterial({
       color: 0xe5b14a,
-      roughness: 0.28,
-      metalness: 0.84,
+      roughness: 0.32,
+      metalness: 0.78,
     });
     const matFelt = new THREE.MeshStandardMaterial({
       color: 0x0b4c53,
-      roughness: 0.84,
-      metalness: 0.04,
+      roughness: 0.92,
+      metalness: 0.0,
     });
     const matVelvet = new THREE.MeshStandardMaterial({
       color: 0x0f2e42,
@@ -231,24 +262,71 @@ export class PokerTable3D {
     brassTrim.position.y = 1.03;
     this.group.add(brassTrim);
 
-    // Glacial-teal felt surface
+    // Glacial-teal matte felt surface
     const feltTop = new THREE.Mesh(new THREE.CylinderGeometry(2.02, 2.02, 0.06, 36), matFelt);
     feltTop.scale.set(1.36, 1, 0.92);
     feltTop.position.y = 1.01;
     feltTop.receiveShadow = true;
     this.group.add(feltTop);
 
-    // Subtle inner golden felt line
+    // Subtle inner golden felt betting line
     const innerLine = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.008, 6, 44), matBrass);
     innerLine.rotation.x = Math.PI / 2;
     innerLine.scale.set(1.36, 0.92, 1);
     innerLine.position.y = FELT_Y + 0.002;
     this.group.add(innerLine);
 
+    // Subtle recessed community board pad in the exact center of the table
+    const boardPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.22, 0.92),
+      new THREE.MeshLambertMaterial({
+        color: 0x07363d,
+      })
+    );
+    boardPad.rotation.x = -Math.PI / 2;
+    boardPad.position.set(0, FELT_Y + 0.003, COMMUNITY_CARD_Z);
+    boardPad.receiveShadow = true;
+    this.group.add(boardPad);
+
+    const slotBorderMat = new THREE.MeshBasicMaterial({
+      color: 0xf5b841,
+      transparent: true,
+      opacity: 0.28,
+    });
+    for (let i = 0; i < 5; i++) {
+      const slotX = (i - 2) * COMMUNITY_CARD_SPACING;
+      const outline = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(-0.27, 0, -0.37),
+          new THREE.Vector3(0.27, 0, -0.37),
+          new THREE.Vector3(0.27, 0, 0.37),
+          new THREE.Vector3(-0.27, 0, 0.37),
+        ]),
+        slotBorderMat
+      );
+      outline.position.set(slotX, FELT_Y + 0.005, COMMUNITY_CARD_Z);
+      this.group.add(outline);
+    }
+
+    // Subtle betting spot rings for each seat so player bets look anchored on the felt
+    const betRingGeo = new THREE.RingGeometry(0.11, 0.135, 24);
+    const betRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf5b841,
+      transparent: true,
+      opacity: 0.26,
+      side: THREE.DoubleSide,
+    });
+    for (const seat of this.seats) {
+      const ring = new THREE.Mesh(betRingGeo, betRingMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(seat.betPos.x, FELT_Y + 0.004, seat.betPos.z);
+      this.group.add(ring);
+    }
+
     // Decorative deck shoe on felt
     const deckBox = new THREE.Mesh(
       new THREE.BoxGeometry(0.4, 0.075, 0.56),
-      new THREE.MeshStandardMaterial({ color: 0x0b253a, roughness: 0.4, metalness: 0.3 })
+      new THREE.MeshStandardMaterial({ color: 0x0b253a, roughness: 0.45, metalness: 0.25 })
     );
     deckBox.position.set(this.deckOriginPos.x, FELT_Y + 0.038, this.deckOriginPos.z);
     deckBox.rotation.y = 0.25;
@@ -295,6 +373,18 @@ export class PokerTable3D {
       .map((s) => ({ kind: 'circle', x: s.chairPos.x, z: s.chairPos.z, radius: 0.75 }));
   }
 
+  public getNpcChairWorldPositions(): Array<{ seatIndex: number; seatLabel: string; worldPos: THREE.Vector3 }> {
+    this.group.updateMatrixWorld(true);
+    const labels = ['', 'Silla Oeste', 'Silla Noroeste', 'Silla Noreste', 'Silla Este'];
+    return this.seats
+      .filter((s) => s.seatIndex > 0)
+      .map((s) => ({
+        seatIndex: s.seatIndex,
+        seatLabel: labels[s.seatIndex] ?? `Silla ${s.seatIndex}`,
+        worldPos: s.chairPos.clone().applyMatrix4(this.group.matrixWorld),
+      }));
+  }
+
   /** Lays player's private hole cards flat face-down when standing up, tilts them back when seated */
   public setPlayerSeated(seated: boolean): void {
     this.playerSeated = seated;
@@ -305,11 +395,11 @@ export class PokerTable3D {
       if (seated) {
         cm.animateTo(
           seat0.cardPositions[r].clone(),
-          new THREE.Euler(0.95, 0, r === 0 ? 0.07 : -0.07),
+          new THREE.Euler(0.84, 0, r === 0 ? 0.07 : -0.07),
           { duration: 0.35, arcHeight: 0.08 }
         );
       } else {
-        const flatPos = new THREE.Vector3(r === 0 ? -0.22 : 0.22, FELT_Y + 0.008, 1.48);
+        const flatPos = new THREE.Vector3(r === 0 ? -0.26 : 0.26, FELT_Y + 0.01, 1.44);
         cm.animateTo(flatPos, new THREE.Euler(Math.PI, 0, r === 0 ? 0.06 : -0.06), {
           duration: 0.32,
           arcHeight: 0.06,
@@ -342,19 +432,58 @@ export class PokerTable3D {
       this.dealerPuckTarget.copy(dealerSeat.dealerPuckPos);
     }
 
-    // 2. Update chip stacks for all players & center pot
+    // 2. Detect street transition -> sweep previous street's per-player bets into the center pot
+    const isNewHand = state.handNumber !== this.lastHandNumber && state.handNumber > 0;
+    const streetChanged =
+      !isNewHand &&
+      state.street !== this.lastStreet &&
+      this.lastStreet !== 'idle' &&
+      this.lastStreet !== 'showdown';
+
+    if (streetChanged) {
+      let sweptAny = false;
+      for (const seat of this.seats) {
+        const prevBet = this.lastSeatBets.get(seat.seatIndex) ?? 0;
+        if (prevBet > 0) {
+          sweptAny = true;
+          const dest = this.potCenterPos.clone().add(
+            new THREE.Vector3((Math.random() - 0.5) * 0.25, 0, (Math.random() - 0.5) * 0.16)
+          );
+          this.chipFlights.spawnBetSlide(seat.betPos, dest, prevBet);
+        }
+      }
+      if (sweptAny && playAudio) {
+        this.audio.onChipLand?.();
+      }
+    }
+    this.lastStreet = state.street;
+
+    // 3. Update bankroll stacks, per-player street bet stacks, and collected center pot
     const totalPot = state.players.reduce((sum, p) => sum + p.totalContribution, 0);
-    this.centerPotStack.setAmount(totalPot);
+    const activeStreetBets =
+      state.street === 'showdown'
+        ? 0
+        : state.players.reduce((sum, p) => sum + p.currentBet, 0);
+    const collectedPot = Math.max(0, totalPot - activeStreetBets);
+    this.centerPotStack.setAmount(state.street === 'showdown' ? totalPot : collectedPot);
 
     for (const p of state.players) {
-      const stack = this.seatChipStacks.get(p.seatIndex);
-      if (stack) {
-        stack.setAmount(p.chips);
+      const shouldShowSeat = p.isHuman ? true : p.seated && p.chips > 0;
+      const bankrollStack = this.seatChipStacks.get(p.seatIndex);
+      if (bankrollStack) {
+        bankrollStack.group.visible = shouldShowSeat;
+        bankrollStack.setAmount(shouldShowSeat ? p.chips : 0);
+      }
+
+      const betStack = this.seatBetStacks.get(p.seatIndex);
+      if (betStack) {
+        const visibleBet = state.street === 'showdown' ? 0 : p.currentBet;
+        betStack.setAmount(visibleBet, p.allIn && visibleBet > 0);
       }
 
       const model = this.botModels.get(p.seatIndex);
       if (model) {
-        model.group.visible = !p.eliminated;
+        model.setOccupied(shouldShowSeat);
         model.setFolded(p.folded);
 
         // Update thinking/idle state when no one-shot gesture is triggered
@@ -362,7 +491,6 @@ export class PokerTable3D {
           if (state.activePlayerIndex === p.seatIndex && !p.folded && !p.eliminated) {
             model.triggerGesture('thinking');
           } else if (event?.playerId !== p.id) {
-            // Look subtly toward active player or center
             const activeSeat = this.seats[state.activePlayerIndex];
             if (activeSeat) {
               const dx = activeSeat.chairPos.x - this.seats[p.seatIndex].chairPos.x;
@@ -373,8 +501,8 @@ export class PokerTable3D {
       }
     }
 
-    // 3. New hand -> deal all hole cards with smooth parabolic arcs
-    if (state.handNumber !== this.lastHandNumber && state.handNumber > 0) {
+    // 4. New hand -> deal all hole cards with smooth parabolic arcs
+    if (isNewHand) {
       this.lastHandNumber = state.handNumber;
       this.lastCommunityCount = 0;
       this.lastShowdownHand = 0;
@@ -387,16 +515,18 @@ export class PokerTable3D {
           const card = p.holeCards[round];
           const seat = this.seats[p.seatIndex];
           const startEuler = new THREE.Euler(Math.PI, 0, 0);
-          const cm = new CardMesh(card, this.deckOriginPos, startEuler);
+          const scale = p.isHuman ? HUMAN_CARD_SCALE : BOT_CARD_SCALE;
+          const cm = new CardMesh(card, this.deckOriginPos, startEuler, { scale });
           this.group.add(cm.mesh);
           this.holeCardMeshes.set(`${p.id}-${round}`, cm);
 
-          const targetPos = p.isHuman && !this.playerSeated
-            ? new THREE.Vector3(round === 0 ? -0.22 : 0.22, FELT_Y + 0.008, 1.48)
-            : seat.cardPositions[round].clone();
+          const targetPos =
+            p.isHuman && !this.playerSeated
+              ? new THREE.Vector3(round === 0 ? -0.26 : 0.26, FELT_Y + 0.01, 1.44)
+              : seat.cardPositions[round].clone();
           const targetEuler = p.isHuman
             ? this.playerSeated
-              ? new THREE.Euler(0.95, 0, round === 0 ? 0.07 : -0.07)
+              ? new THREE.Euler(0.84, 0, round === 0 ? 0.07 : -0.07)
               : new THREE.Euler(Math.PI, 0, round === 0 ? 0.06 : -0.06)
             : seat.cardFaceDownEuler.clone();
 
@@ -420,17 +550,26 @@ export class PokerTable3D {
       }
     }
 
-    // 4. Deal new community cards (Flop, Turn, River)
+    // 5. Deal new community cards (Flop, Turn, River) — large, tilted toward player in center of table
     if (state.communityCards.length > this.lastCommunityCount) {
       const startIdx = this.lastCommunityCount;
       for (let i = startIdx; i < state.communityCards.length; i++) {
         const card = state.communityCards[i];
-        const cm = new CardMesh(card, this.deckOriginPos, new THREE.Euler(Math.PI, 0, 0));
+        const cm = new CardMesh(
+          card,
+          this.deckOriginPos,
+          new THREE.Euler(Math.PI, 0, 0),
+          { scale: COMMUNITY_CARD_SCALE }
+        );
         this.group.add(cm.mesh);
         this.communityCardMeshes.push(cm);
 
-        const targetPos = new THREE.Vector3((i - 2) * 0.44, FELT_Y + 0.008, -0.22);
-        cm.animateTo(targetPos, new THREE.Euler(0, 0, 0), {
+        const targetPos = new THREE.Vector3(
+          (i - 2) * COMMUNITY_CARD_SPACING,
+          COMMUNITY_CARD_Y,
+          COMMUNITY_CARD_Z
+        );
+        cm.animateTo(targetPos, new THREE.Euler(COMMUNITY_CARD_TILT, 0, 0), {
           duration: 0.44,
           delay: (i - startIdx) * 0.12,
           arcHeight: 0.28,
@@ -442,7 +581,7 @@ export class PokerTable3D {
       this.lastCommunityCount = state.communityCards.length;
     }
 
-    // 5. Event-driven animations & audio sync
+    // 6. Event-driven animations & audio sync
     if (event) {
       const actor = state.players.find((p) => p.id === event.playerId);
       const actorSeat = actor ? this.seats[actor.seatIndex] : undefined;
@@ -450,11 +589,9 @@ export class PokerTable3D {
 
       if (event.type === 'chip_bet' && actor && actorSeat) {
         actorModel?.triggerGesture('bet');
-        const from = actorSeat.chipPos.clone();
-        const to = this.potCenterPos.clone().add(
-          new THREE.Vector3((Math.random() - 0.5) * 0.35, 0, (Math.random() - 0.5) * 0.25)
-        );
-        this.chipFlights.spawnBetSlide(from, to, Math.max(10, actor.currentBet), () => {
+        const prevBet = this.lastSeatBets.get(actor.seatIndex) ?? 0;
+        const betDelta = Math.max(5, actor.currentBet - prevBet);
+        this.chipFlights.spawnBetSlide(actorSeat.chipPos, actorSeat.betPos, betDelta, () => {
           if (playAudio) this.audio.onChipLand?.();
         });
       } else if (event.type === 'check') {
@@ -463,14 +600,14 @@ export class PokerTable3D {
       } else if (event.type === 'fold' && actor) {
         actorModel?.triggerGesture('fold');
         if (playAudio) this.audio.onFold?.();
-        // Slide folded player's 3D cards face-down toward the center muck
+        // Slide folded player's 3D cards face-down toward the deck muck
         for (let r = 0; r < 2; r++) {
           const cm = this.holeCardMeshes.get(`${actor.id}-${r}`);
           if (cm) {
             const muckPos = new THREE.Vector3(
-              (Math.random() - 0.5) * 0.35,
-              FELT_Y + 0.005 + r * 0.005,
-              -0.68 + (Math.random() - 0.5) * 0.12
+              -1.45 + (Math.random() - 0.5) * 0.24,
+              FELT_Y + 0.008 + r * 0.005,
+              -0.88 + (Math.random() - 0.5) * 0.14
             );
             cm.animateTo(muckPos, new THREE.Euler(Math.PI, Math.random() * 0.8, 0), {
               duration: 0.38,
@@ -481,6 +618,9 @@ export class PokerTable3D {
         }
       } else if (event.type === 'win') {
         if (actorModel) actorModel.triggerGesture('win');
+        if (actor && actorSeat && actor.wonAmount > 0) {
+          this.chipFlights.spawnBetSlide(this.potCenterPos, actorSeat.chipPos, actor.wonAmount);
+        }
         if (playAudio) {
           if (event.playerId === 'human') this.audio.onWin?.();
           else this.audio.onChipLand?.();
@@ -495,7 +635,7 @@ export class PokerTable3D {
       }
     }
 
-    // 6. Showdown: flip surviving rivals' 3D cards face-up, highlight winning 5 cards, celebrate/slump
+    // 7. Showdown: flip surviving rivals' 3D cards face-up & tilted for readability, highlight winning 5 cards
     if (state.street === 'showdown' && this.lastShowdownHand !== state.handNumber) {
       this.lastShowdownHand = state.handNumber;
       const isRealShowdown = state.winners.some((w) => w.handName !== 'Por retiro');
@@ -512,15 +652,19 @@ export class PokerTable3D {
           }
         }
 
+        if (p.wonAmount > 0 && seat) {
+          this.chipFlights.spawnBetSlide(this.potCenterPos, seat.chipPos, p.wonAmount);
+        }
+
         if (isRealShowdown && !p.folded && !p.isHuman) {
           for (let r = 0; r < 2; r++) {
             const cm = this.holeCardMeshes.get(`${p.id}-${r}`);
             if (cm) {
               const liftPos = seat.cardPositions[r].clone();
-              liftPos.y += 0.014;
+              liftPos.y = FELT_Y + 0.14;
               cm.animateTo(liftPos, seat.cardFaceUpEuler.clone(), {
                 duration: 0.42,
-                arcHeight: 0.16,
+                arcHeight: 0.18,
               });
             }
           }
@@ -545,6 +689,11 @@ export class PokerTable3D {
         }
       }
     }
+
+    // Record current bets for next diff
+    for (const p of state.players) {
+      this.lastSeatBets.set(p.seatIndex, state.street === 'showdown' ? 0 : p.currentBet);
+    }
   }
 
   public getProjectedSeatAnchors(
@@ -554,7 +703,7 @@ export class PokerTable3D {
   ): SeatScreenAnchor[] {
     const anchors: SeatScreenAnchor[] = [];
     for (const [seatIndex, model] of this.botModels.entries()) {
-      if (!model.group.visible) {
+      if (!model.isOccupied() || !model.group.visible) {
         anchors.push({ seatIndex, x: -999, y: -999, visible: false });
         continue;
       }

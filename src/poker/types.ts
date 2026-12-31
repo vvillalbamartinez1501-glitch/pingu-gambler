@@ -61,6 +61,7 @@ export interface Player {
   folded: boolean;
   allIn: boolean;
   eliminated: boolean;
+  seated: boolean;
   hasActedThisRound: boolean;
   lastAction: string | null;
   expression: PenguinExpression;
@@ -110,7 +111,8 @@ export type GameEventType =
   | 'community_cards'
   | 'showdown'
   | 'win'
-  | 'rebuy';
+  | 'rebuy'
+  | 'seat_change';
 
 export interface GameEvent {
   type: GameEventType;

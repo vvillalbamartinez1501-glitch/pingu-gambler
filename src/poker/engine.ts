@@ -64,6 +64,7 @@ export function createInitialPlayers(savedChips?: number): Player[] {
       folded: false,
       allIn: false,
       eliminated: false,
+      seated: true,
       hasActedThisRound: false,
       lastAction: null,
       expression: 'neutral',
@@ -85,6 +86,7 @@ export function createInitialPlayers(savedChips?: number): Player[] {
       folded: false,
       allIn: false,
       eliminated: false,
+      seated: true,
       hasActedThisRound: false,
       lastAction: null,
       expression: 'neutral',
@@ -106,6 +108,7 @@ export function createInitialPlayers(savedChips?: number): Player[] {
       folded: false,
       allIn: false,
       eliminated: false,
+      seated: true,
       hasActedThisRound: false,
       lastAction: null,
       expression: 'neutral',
@@ -127,6 +130,7 @@ export function createInitialPlayers(savedChips?: number): Player[] {
       folded: false,
       allIn: false,
       eliminated: false,
+      seated: true,
       hasActedThisRound: false,
       lastAction: null,
       expression: 'neutral',
@@ -148,6 +152,7 @@ export function createInitialPlayers(savedChips?: number): Player[] {
       folded: false,
       allIn: false,
       eliminated: false,
+      seated: true,
       hasActedThisRound: false,
       lastAction: null,
       expression: 'neutral',
@@ -226,8 +231,54 @@ export class PokerEngine {
   }
 
   public canStartNextHand(): boolean {
-    const funded = this.state.players.filter((p) => p.chips > 0);
+    const funded = this.state.players.filter((p) => p.seated && p.chips > 0);
     return funded.length >= 2 && this.state.players[0].chips > 0;
+  }
+
+  public getSeatedNpcCount(): number {
+    return this.state.players.slice(1).filter((p) => p.seated).length;
+  }
+
+  public setSeatOccupied(seatIndex: number, occupied: boolean): boolean {
+    if (seatIndex <= 0 || seatIndex >= this.state.players.length) return false;
+    const player = this.state.players[seatIndex];
+    if (!player || player.seated === occupied) return false;
+
+    player.seated = occupied;
+
+    if (!occupied) {
+      const wasActiveHand = this.state.street !== 'idle' && this.state.street !== 'showdown';
+      const wasTurn = this.state.activePlayerIndex === seatIndex;
+      const wasStillInHand = wasActiveHand && !player.folded && !player.eliminated;
+
+      player.eliminated = true;
+      player.folded = true;
+      player.hasActedThisRound = true;
+      player.lastAction = wasStillInHand ? 'Se levantó' : null;
+      player.expression = 'folded';
+      this.state.statusMessage = `${player.name} ha dejado su silla`;
+      this.emit({ type: 'seat_change', playerId: player.id, detail: 'kicked' });
+
+      if (wasStillInHand && (wasTurn || this.activeInHand().length <= 1 || this.isBettingRoundComplete())) {
+        this.advanceTurnOrStreet();
+      }
+      return true;
+    }
+
+    // Calling penguin to sit on this chair
+    if (player.chips <= 0) {
+      player.chips = STARTING_CHIPS;
+    }
+    const isBetweenHands = this.state.street === 'idle' || this.state.street === 'showdown';
+    if (isBetweenHands) {
+      player.eliminated = false;
+      player.folded = false;
+      player.lastAction = null;
+      player.expression = 'neutral';
+    }
+    this.state.statusMessage = `${player.name} se ha sentado en la mesa`;
+    this.emit({ type: 'seat_change', playerId: player.id, detail: 'called' });
+    return true;
   }
 
   public isHumanBusted(): boolean {
@@ -236,8 +287,9 @@ export class PokerEngine {
 
   public isTableClearedByHuman(): boolean {
     const human = this.state.players[0];
-    const botsWithChips = this.state.players.slice(1).filter((p) => p.chips > 0);
-    return human.chips > 0 && botsWithChips.length === 0 && this.state.street === 'showdown';
+    const seatedBots = this.state.players.slice(1).filter((p) => p.seated);
+    const botsWithChips = seatedBots.filter((p) => p.chips > 0);
+    return human.chips > 0 && seatedBots.length > 0 && botsWithChips.length === 0 && this.state.street === 'showdown';
   }
 
   public getHumanChips(): number {
@@ -265,19 +317,25 @@ export class PokerEngine {
   }
 
   public resetBots(): void {
+    const anySeated = this.state.players.slice(1).some((p) => p.seated);
     for (let i = 1; i < this.state.players.length; i++) {
-      this.state.players[i].chips = STARTING_CHIPS;
-      this.state.players[i].eliminated = false;
-      this.state.players[i].expression = 'neutral';
+      if (!anySeated) {
+        this.state.players[i].seated = true;
+      }
+      if (this.state.players[i].seated) {
+        this.state.players[i].chips = STARTING_CHIPS;
+        this.state.players[i].eliminated = false;
+        this.state.players[i].expression = 'neutral';
+      }
     }
     this.state.statusMessage = '¡Nuevos retadores han llegado al Iceberg Lounge!';
     this.emit({ type: 'rebuy' });
   }
 
   public startNewHand(): boolean {
-    // Mark busted players as eliminated
+    // Mark busted or unseated players as eliminated
     for (const p of this.state.players) {
-      p.eliminated = p.chips <= 0;
+      p.eliminated = !p.seated || p.chips <= 0;
       p.holeCards = [];
       p.currentBet = 0;
       p.totalContribution = 0;

@@ -59,4 +59,18 @@ describe('BlackjackEngine Flow', () => {
     expect(finalState.dealerScore.total).toBeGreaterThanOrEqual(17);
     expect(['blackjack', 'win', 'lose', 'push']).toContain(finalState.outcome);
   });
+
+  it('deals real cards only to occupied NPC chairs and lets you kick/call them', () => {
+    const engine = new BlackjackEngine();
+    expect(engine.getNpcSeats()).toHaveLength(2);
+    expect(engine.setNpcOccupied(1, false)).toBe(true);
+
+    engine.deal(1000);
+    const state = engine.getState();
+    expect(state.npcSeats[0].cards).toHaveLength(2);
+    expect(state.npcSeats[1].cards).toHaveLength(0);
+
+    expect(engine.setNpcOccupied(1, true)).toBe(true);
+    expect(engine.getNpcSeats()[1].occupied).toBe(true);
+  });
 });
