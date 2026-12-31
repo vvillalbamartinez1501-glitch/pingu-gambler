@@ -1,6 +1,6 @@
 # 🐧 Pingu-Gambler — Iceberg Lounge 3D Casino
 
-**Pingu-Gambler** es un casino web **3D navegable** desarrollado con **Three.js**, **TypeScript** y **Vite**, ambientado en el **Iceberg Lounge**: un exclusivo club polar donde encarnas a un pingüino VIP, paseas libremente por el salón glacial y juegas a **4 juegos 3D completos** con saldo compartido (`localStorage`): **Texas Hold'em Poker**, **Glacial Slots**, **Blackjack 3D** y **Glacial Roulette**.
+**Pingu-Gambler** es un casino web **3D navegable** desarrollado con **Three.js**, **TypeScript** y **Vite**, ambientado en el **Iceberg Lounge**: un exclusivo club polar donde encarnas a un pingüino VIP, paseas libremente por el salón glacial y disfrutas de **5 juegos 3D completos** con saldo compartido (`localStorage`): **Texas Hold'em Poker**, **Glacial Slots**, **Blackjack 3D**, **Glacial Roulette** y **Glacial Plinko**.
 
 🔗 **Jugar ahora (GitHub Pages):** [https://vvillalbamartinez1501-glitch.github.io/pingu-gambler/](https://vvillalbamartinez1501-glitch.github.io/pingu-gambler/)
 
@@ -22,8 +22,11 @@
 - Zapato de **6 barajas**, tapete ártico marcado (*Blackjack Pays 3 to 2*, *Dealer Stands on All 17*), **crupier pingüino animado** + 2 pingüinos acompañantes, acciones **Pedir**, **Plantarse** y **Doblar**, y pago físico de fichas 3D.
 
 ### 5. Ruleta Europea 3D ("Glacial Roulette") — Zona Sureste
-- **Rueda europea de un solo cero (`0–36`)** en 3D con bola física que gira en sentido opuesto, rebota sobre los separadores metálicos y se asienta en la casilla ganadora, acompañada de marcador dorado (*dolly*) en el tapete, crupier pingüino y observadores animados.
-- **Tapete 3D interactivo (*raycasting*):** apuestas internas (**Pleno 35:1**, **Caballo 17:1**, **Cuadro 8:1**) y externas (**Docenas y Columnas 2:1**, **Rojo/Negro, Par/Impar, 1-18/19-36 1:1**), con *hover* resaltado, apilado físico de fichas 3D y selector de denominación (`1`, `5`, `25`, `100`).
+- **Rueda europea (`0–36`)** en 3D con bola física, deflectores, marcador ganador (*dolly*) y **tapete 3D interactivo (*raycasting*)** con apuestas internas (Pleno `35:1`, Caballo `17:1`, Cuadro `8:1`) y externas (`2:1` / `1:1`), apilado físico de fichas 3D, `Deshacer`, `Limpiar`, `Repetir` y `×2`.
+
+### 6. Pared VIP de Plinko 3D ("Glacial Plinko") — Zona Norte
+- Tablero piramidal inclinado de cristal esmerilado con marquesina luminosa, **clavijas 3D que destellan al impacto**, **ranuras multiplicadoras 3D con rebote** y pingüinos anfitriones con reacciones.
+- Física paso a paso desacoplada sin túneles con soporte para **múltiples bolas simultáneas**, selector de **Riesgo** (`Bajo`, `Medio`, `Alto` con bordes hasta `×60`) y **Filas** (`8`, `12`, `16`), además de clic en la zona superior para elegir el carril de caída.
 
 ---
 
@@ -31,7 +34,7 @@
 
 ### Exploración 3D
 - `W` `A` `S` `D` o `Flechas` — Caminar · `Ratón` o `Q` / `E` — Rotar cámara
-- `E` (o clic en el aviso flotante) — Entrar en **Póker** (Centro), **Slots** (Este), **Blackjack** (Suroeste) o **Ruleta** (Sureste)
+- `E` (o clic en el aviso flotante) — Entrar en **Póker** (Centro), **Slots** (Este), **Blackjack** (Suroeste), **Ruleta** (Sureste) o **Plinko** (Norte)
 - **Móvil / Táctil:** Joystick virtual minimalista automático
 
 ### Mesa de Póker 3D
@@ -44,10 +47,12 @@
 - `Espacio` / `Enter` Repartir · `+` / `-` Apuesta · `H` Pedir · `S` Plantarse · `D` Doblar · `Esc` Levantarse
 
 ### Glacial Roulette 3D
-- **Clic izquierdo** en casillas, bordes o esquinas del tapete 3D — Poner ficha
-- **Clic derecho** sobre una casilla o botón **`Deshacer` (`Z`)** — Quitar ficha
-- **`Limpiar`** — Retirar todas las fichas y devolverlas al saldo · **`Repetir`** / **`×2`**
-- `V` — Alternar vista entre Tapete y Rueda · `Espacio` — Girar · `Esc` — Levantarse
+- **Clic izquierdo** en el tapete 3D poner ficha · **Clic derecho** o `Z` quitar/deshacer · `Limpiar` / `Repetir` / `×2`
+- `V` Alternar vista Tapete/Rueda · `Espacio` Girar · `Esc` Levantarse
+
+### Glacial Plinko 3D
+- `Espacio` o **clic en la zona superior del tablero 3D** — Soltar bola (admite ráfagas de varias bolas)
+- `+` / `-` — Ajustar apuesta · Botones `Bajo`/`Medio`/`Alto` y `8F`/`12F`/`16F` — Configurar riesgo y filas · `Esc` — Levantarse
 
 ---
 
@@ -55,13 +60,14 @@
 
 ```text
 src/
-├── world3d/           # Three.js: Iceberg Lounge, PokerTable3D, SlotMachine3D, BlackjackTable3D, RouletteTable3D, PenguinModel, CardMesh, ChipStack3D
+├── world3d/           # Three.js: Iceberg Lounge, PokerTable3D, SlotMachine3D, BlackjackTable3D, RouletteTable3D, PlinkoBoard3D, PenguinModel, CardMesh, ChipStack3D
 ├── poker/             # Motor Texas Hold'em + tests
 ├── slots/             # Motor Glacial Slots + tests
 ├── blackjack/         # Motor Blackjack (6 barajas) + tests
 ├── roulette/          # Motor Ruleta Europea (0-36) + tests
-├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los 4 juegos)
-└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud)
+├── plinko/            # Motor físico Plinko + tests
+├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los 5 juegos)
+└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud, PlinkoHud)
 ```
 
 ---
@@ -71,6 +77,6 @@ src/
 ```bash
 npm install
 npm run dev      # Servidor de desarrollo
-npm test         # Tests unitarios (Póker + Slots + Blackjack + Ruleta)
+npm test         # Tests unitarios (Póker + Slots + Blackjack + Ruleta + Plinko)
 npm run build    # Compilación para producción (base: '/pingu-gambler/')
 ```
