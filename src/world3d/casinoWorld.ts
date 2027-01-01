@@ -29,6 +29,8 @@ import {
 import { PlayerController } from './playerController';
 import { SeatScreenAnchor } from './pokerTable3D';
 import { RouletteCameraFocus, RouletteHitInfo } from './rouletteTable3D';
+import { PlayerActivity, PlayerAnimState, worldModeToActivity } from '../multiplayer/presence';
+import { RemotePlayersManager } from './remotePlayersManager';
 import { GameId, InteractZone, LoungeSceneData, WorldChairTarget, WorldMode } from './types';
 
 export interface CasinoWorldCallbacks {
@@ -48,6 +50,7 @@ export interface CasinoWorldCallbacks {
   onMinesTileClick?: (tileIndex: number) => void;
   onBoxesBoxClick?: (boxIndex: number) => void;
   onQualityChange?: (preset: QualityPreset, tier: EffectiveTier) => void;
+  onFrame?: (dt: number, elapsed: number) => void;
 }
 
 export class CasinoWorld {
@@ -57,6 +60,7 @@ export class CasinoWorld {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly lounge: LoungeSceneData;
   private readonly player: PlayerController;
+  private readonly remotePlayers: RemotePlayersManager;
   private readonly sound: SoundEngine;
   private readonly callbacks: CasinoWorldCallbacks;
   private readonly perf: PerformanceManager;
@@ -237,6 +241,8 @@ export class CasinoWorld {
       },
     });
 
+    this.remotePlayers = new RemotePlayersManager(this.scene);
+
     // Subtle glowing floor ring under the nearest NPC chair in explore mode
     this.chairHighlightRing = new THREE.Mesh(
       new THREE.RingGeometry(0.52, 0.66, 28),
@@ -271,6 +277,29 @@ export class CasinoWorld {
 
   public getActiveZone(): InteractZone {
     return this.activeZone;
+  }
+
+  public getRemotePlayersManager(): RemotePlayersManager {
+    return this.remotePlayers;
+  }
+
+  public getLocalPresenceSnapshot(): {
+    position: { x: number; y: number; z: number };
+    rotationY: number;
+    activity: PlayerActivity;
+    animState: PlayerAnimState;
+  } {
+    const activity = worldModeToActivity(this.mode);
+    return {
+      position: {
+        x: this.player.position.x,
+        y: this.player.position.y,
+        z: this.player.position.z,
+      },
+      rotationY: this.player.facingAngle,
+      activity,
+      animState: activity === 'roaming' ? 'idle' : 'playing',
+    };
   }
 
   public cycleQualityPreset(): QualityPreset {
@@ -1353,6 +1382,9 @@ export class CasinoWorld {
     this.callbacks.onPlinkoFrame?.(dt);
     // Step Dolphin Crash real-time engine with bounded deltaTime
     this.callbacks.onDolphinFrame?.(dt);
+    // Step independent remote players & multiplayer simulators regardless of active game mode
+    this.callbacks.onFrame?.(dt, elapsed);
+    this.remotePlayers.update(dt, elapsed);
 
     if (this.mode === 'explore') {
       this.player.update(
@@ -1762,6 +1794,7 @@ export class CasinoWorld {
     this.renderer.domElement.removeEventListener('contextmenu', this.handleCanvasContextMenu);
     window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('pointercancel', this.handlePointerUp);
+    this.remotePlayers.dispose();
     disposeChibiPenguinResources();
     this.renderer.dispose();
   }
