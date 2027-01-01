@@ -1,4 +1,5 @@
 import { getActivityLabel, PlayerActivity } from '../multiplayer/presence';
+import type { NetworkEconomyState } from '../net/protocol';
 import type { ChibiPenguinPreset } from '../world3d/penguinChibiBuilder';
 
 export type EconomyMode = 'competitive' | 'shared_pot';
@@ -140,7 +141,17 @@ export class EconomyManager {
   private sharedPotBalance: number;
   private sharedPotHistory: SharedPotTransaction[] = [];
   private txCounter = 0;
+  private stateRevision = 0;
   private authorityHandler: EconomyAuthorityHandler | null = null;
+  private operationObserver:
+    | ((ev: {
+        playerId: string;
+        op: 'debit' | 'credit';
+        amount: number;
+        reason: string;
+        ok: boolean;
+      }) => void)
+    | null = null;
   private listeners: Array<(snapshot: EconomySnapshot) => void> = [];
 
   constructor(options: EconomyManagerOptions = {}) {
@@ -168,6 +179,118 @@ export class EconomyManager {
 
   public setAuthorityHandler(handler: EconomyAuthorityHandler | null): void {
     this.authorityHandler = handler;
+  }
+
+  public setOperationObserver(
+    observer:
+      | ((ev: {
+          playerId: string;
+          op: 'debit' | 'credit';
+          amount: number;
+          reason: string;
+          ok: boolean;
+        }) => void)
+      | null
+  ): void {
+    this.operationObserver = observer;
+  }
+
+  public getLocalProfile(): { id: string; name: string; preset: ChibiPenguinPreset } {
+    const local = this.players.get(this.localPlayerId);
+    return {
+      id: this.localPlayerId,
+      name: local?.name ?? 'Tú',
+      preset: local?.preset ?? 'vip_player',
+    };
+  }
+
+  public setLocalProfile(name: string, preset: ChibiPenguinPreset): void {
+    const local = this.players.get(this.localPlayerId);
+    if (!local) return;
+    const cleanName = name.trim().slice(0, 18) || 'Tú';
+    if (local.name === cleanName && local.preset === preset) return;
+    local.name = cleanName;
+    local.preset = preset;
+    this.emit();
+  }
+
+  public clearRemotePlayers(): void {
+    let changed = false;
+    for (const id of Array.from(this.players.keys())) {
+      if (id !== this.localPlayerId) {
+        this.players.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.emit();
+    }
+  }
+
+  /**
+   * Exports a network-serializable authoritative snapshot (used by WebRTC Host).
+   */
+  public exportAuthoritativeState(): NetworkEconomyState {
+    this.stateRevision += 1;
+    return {
+      mode: this.mode,
+      startingChips: this.startingChips,
+      sharedPotBalance: this.sharedPotBalance,
+      players: Array.from(this.players.values()).map((p) => ({
+        id: p.id,
+        name: p.name,
+        preset: p.preset,
+        balance: p.balance,
+        activity: p.activity,
+      })),
+      sharedPotHistory: this.getSharedPotHistory(),
+      revision: this.stateRevision,
+    };
+  }
+
+  /**
+   * Applies an authoritative economy snapshot from the WebRTC Host onto a Client.
+   * Maps the remote `localNetworkId` to this client's `localPlayerId` so all local HUDs stay in sync.
+   */
+  public applyAuthoritativeState(
+    state: NetworkEconomyState,
+    localNetworkId?: string
+  ): void {
+    this.mode = state.mode;
+    this.startingChips = Math.max(100, Math.floor(state.startingChips));
+    this.sharedPotBalance = Math.max(0, Math.floor(state.sharedPotBalance));
+    this.sharedPotHistory = state.sharedPotHistory
+      .slice(0, MAX_SHARED_POT_HISTORY)
+      .map((tx) => ({ ...tx }));
+    this.stateRevision = Math.max(this.stateRevision, state.revision);
+
+    const localRec = this.players.get(this.localPlayerId);
+    const nextPlayers = new Map<string, EconomyPlayerRecord>();
+
+    for (const p of state.players) {
+      const isMe = Boolean(localNetworkId && p.id === localNetworkId);
+      const key = isMe ? this.localPlayerId : p.id;
+      nextPlayers.set(key, {
+        id: key,
+        name: p.name,
+        preset: p.preset,
+        balance: Math.max(0, Math.floor(p.balance)),
+        activity: p.activity,
+        isLocal: isMe,
+        isBot: false,
+      });
+    }
+
+    if (!nextPlayers.has(this.localPlayerId) && localRec) {
+      nextPlayers.set(this.localPlayerId, localRec);
+    }
+
+    this.players.clear();
+    for (const [k, v] of nextPlayers.entries()) {
+      this.players.set(k, v);
+    }
+
+    this.emit();
   }
 
   public subscribe(listener: (snapshot: EconomySnapshot) => void): () => void {
@@ -425,6 +548,13 @@ export class EconomyManager {
     }
 
     this.emit();
+    this.operationObserver?.({
+      playerId,
+      op: 'debit',
+      amount: cleanAmount,
+      reason,
+      ok: true,
+    });
     return {
       ok: true,
       mode: this.mode,
@@ -510,6 +640,13 @@ export class EconomyManager {
     }
 
     this.emit();
+    this.operationObserver?.({
+      playerId,
+      op: 'credit',
+      amount: cleanAmount,
+      reason,
+      ok: true,
+    });
     return {
       ok: true,
       mode: this.mode,
