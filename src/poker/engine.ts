@@ -1,3 +1,4 @@
+import { EconomyManager } from '../economy/economyManager';
 import { decideBotAction } from './botAI';
 import { createDeck, shuffleDeck } from './deck';
 import { evaluateHand } from './evaluator';
@@ -165,6 +166,11 @@ export class PokerEngine {
   private state: GameState;
   private deck: Card[] = [];
   private listeners: Array<(state: GameState, event?: GameEvent) => void> = [];
+  private economy: EconomyManager | null = null;
+  private economyUnsubscribe: (() => void) | null = null;
+  private economyReasonResolver: (() => string) | null = null;
+  private lastSyncedHumanChips: number;
+  private syncingFromEconomy = false;
 
   constructor(useStorage = true) {
     const saved = useStorage ? loadSavedProgress() : null;
@@ -188,6 +194,40 @@ export class PokerEngine {
       handsWonByHuman: saved?.handsWon ?? 0,
       isRunout: false,
     };
+    this.lastSyncedHumanChips = this.state.players[0]?.chips ?? STARTING_CHIPS;
+  }
+
+  /**
+   * Attaches the dual-mode EconomyManager so all games using PokerEngine's bankroll
+   * automatically operate against competitive or shared_pot sessions with atomic validation.
+   */
+  public attachEconomy(economy: EconomyManager, reasonResolver?: () => string): void {
+    this.economyUnsubscribe?.();
+    this.economy = economy;
+    this.economyReasonResolver = reasonResolver ?? null;
+
+    const human = this.state.players[0];
+    if (human) {
+      human.chips = economy.getActiveBalance();
+      if (human.chips > 0) human.eliminated = false;
+      this.lastSyncedHumanChips = human.chips;
+    }
+
+    this.economyUnsubscribe = economy.subscribe((snapshot) => {
+      if (this.syncingFromEconomy) return;
+      const h = this.state.players[0];
+      if (!h) return;
+      if (h.chips !== snapshot.activeBalance) {
+        h.chips = snapshot.activeBalance;
+        if (h.chips > 0) h.eliminated = false;
+        this.lastSyncedHumanChips = h.chips;
+        this.notifyListenersOnly();
+      }
+    });
+  }
+
+  public getEconomy(): EconomyManager | null {
+    return this.economy;
   }
 
   public getState(): GameState {
@@ -201,14 +241,36 @@ export class PokerEngine {
     };
   }
 
-  private emit(event?: GameEvent): void {
-    const human = this.state.players[0];
-    if (human) {
-      saveProgress(human.chips, this.state.handsWonByHuman);
-    }
+  private notifyListenersOnly(event?: GameEvent): void {
     for (const listener of this.listeners) {
       listener(this.state, event);
     }
+  }
+
+  private emit(event?: GameEvent): void {
+    const human = this.state.players[0];
+    if (human) {
+      if (this.economy) {
+        const delta = Math.floor(human.chips - this.lastSyncedHumanChips);
+        if (delta !== 0) {
+          this.syncingFromEconomy = true;
+          try {
+            if (delta < 0) {
+              this.economy.requestDebit(-delta, 'Póker');
+            } else {
+              this.economy.reportCredit(delta, 'Póker');
+            }
+            human.chips = this.economy.getActiveBalance();
+            this.lastSyncedHumanChips = human.chips;
+          } finally {
+            this.syncingFromEconomy = false;
+          }
+        }
+      } else {
+        saveProgress(human.chips, this.state.handsWonByHuman);
+      }
+    }
+    this.notifyListenersOnly(event);
   }
 
   private getNextOccupiedSeat(fromIndex: number, predicate: (p: Player) => boolean): number {
@@ -293,12 +355,38 @@ export class PokerEngine {
   }
 
   public getHumanChips(): number {
+    if (this.economy) {
+      return this.economy.getActiveBalance();
+    }
     return this.state.players[0]?.chips ?? 0;
   }
 
-  public adjustHumanChips(delta: number): number {
+  public adjustHumanChips(delta: number, reason?: string): number {
     const human = this.state.players[0];
     if (!human) return 0;
+
+    if (this.economy) {
+      const resolvedReason = reason ?? this.economyReasonResolver?.() ?? 'Salón';
+      const cleanDelta = Math.floor(delta);
+      this.syncingFromEconomy = true;
+      try {
+        if (cleanDelta < 0) {
+          this.economy.requestDebit(-cleanDelta, resolvedReason);
+        } else if (cleanDelta > 0) {
+          this.economy.reportCredit(cleanDelta, resolvedReason);
+        }
+        human.chips = this.economy.getActiveBalance();
+        if (human.chips > 0) {
+          human.eliminated = false;
+        }
+        this.lastSyncedHumanChips = human.chips;
+      } finally {
+        this.syncingFromEconomy = false;
+      }
+      this.notifyListenersOnly();
+      return human.chips;
+    }
+
     human.chips = Math.max(0, Math.floor(human.chips + delta));
     if (human.chips > 0) {
       human.eliminated = false;
@@ -309,7 +397,18 @@ export class PokerEngine {
 
   public rebuyHuman(amount = STARTING_CHIPS): void {
     const human = this.state.players[0];
-    human.chips += amount;
+    if (this.economy) {
+      this.syncingFromEconomy = true;
+      try {
+        this.economy.reportCredit(amount, 'Recarga');
+        human.chips = this.economy.getActiveBalance();
+        this.lastSyncedHumanChips = human.chips;
+      } finally {
+        this.syncingFromEconomy = false;
+      }
+    } else {
+      human.chips += amount;
+    }
     human.eliminated = false;
     human.expression = 'happy';
     this.state.statusMessage = `Recargaste ${amount} peces dorados. ¡De vuelta a la mesa!`;
