@@ -1,6 +1,6 @@
 import { SoundEngine } from '../audio/soundEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
-import { SLOT_SYMBOLS, SlotsEngine, SpinOutcome } from '../slots/slotsEngine';
+import { SlotsEngine, SpinOutcome } from '../slots/slotsEngine';
 import { NpcSeatInfo } from '../world3d/types';
 import {
   bindNpcSeatsEvents,
@@ -38,8 +38,8 @@ export class SlotsHud {
   private showNpcModal = false;
   private bannerText =
     typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
-      ? 'Pulsa Tirar o desliza la palanca 3D'
-      : 'Pulsa Espacio o tira de la palanca 3D';
+      ? '3×3 Fila Central — Pulsa Tirar o desliza la palanca 3D'
+      : '3×3 Fila Central — Pulsa Espacio o tira de la palanca 3D';
   private bannerTier: 'idle' | 'spinning' | 'none' | 'small' | 'big' | 'jackpot' = 'idle';
 
   constructor(
@@ -92,7 +92,7 @@ export class SlotsHud {
 
     // Deduct bet immediately from shared bankroll
     this.pokerEngine.adjustHumanChips(-outcome.bet);
-    this.bannerText = 'Girando rodillos...';
+    this.bannerText = 'Girando rodillos 3×3...';
     this.bannerTier = 'spinning';
     this.render();
 
@@ -127,6 +127,13 @@ export class SlotsHud {
         return;
       }
 
+      if ((e.key === 'g' || e.key === 'G') && !e.repeat && !this.showNpcModal) {
+        e.preventDefault();
+        this.showPaytable = !this.showPaytable;
+        this.render();
+        return;
+      }
+
       if (this.showPaytable || this.showNpcModal) return;
 
       if (e.code === 'Space' && !e.repeat) {
@@ -144,22 +151,64 @@ export class SlotsHud {
 
   private renderPaytableModal(): string {
     if (!this.showPaytable) return '';
+
+    const bet = this.slotsEngine.getBet();
+    const spinning = this.slotsEngine.isSpinning();
+    const entries = this.slotsEngine.getPaytable(bet);
+
+    const rowsHtml = entries
+      .map(({ symbol, multiplier, payout }) => {
+        const badgeStyle = `background:${symbol.bgColor};border-color:${symbol.accentColor};${
+          symbol.id === 'seven' ? 'color:#fb7185;font-weight:800;font-family:Georgia,serif;' : ''
+        }`;
+        const tripleBadges = [0, 1, 2]
+          .map(
+            () =>
+              `<span class="paytable-glyph-badge" style="${badgeStyle}" aria-hidden="true">${symbol.glyph}</span>`
+          )
+          .join('');
+
+        return `
+          <div class="paytable-row">
+            <div class="paytable-combo" aria-label="3 ${symbol.name}">
+              ${tripleBadges}
+            </div>
+            <div class="paytable-info">
+              <strong class="paytable-name">${symbol.name}</strong>
+              <span class="paytable-mult">3 iguales · ×${multiplier}</span>
+            </div>
+            <div class="paytable-payout">
+              ${FISH_CHIP_SVG}
+              <strong>${payout.toLocaleString('es-ES')}</strong>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
     return `
       <div class="modal-backdrop" data-slot-action="close-paytable">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-label="Tabla de premios Glacial Slots">
+        <div class="modal-card slots-paytable-card" role="dialog" aria-modal="true" aria-label="Guía de premios Glacial Slots 3x3">
           <div class="modal-header">
-            <h2>Glacial Slots — Tabla de Premios</h2>
+            <h2>Glacial Slots 3×3 — Guía de Premios</h2>
             <button class="icon-btn" data-slot-action="close-paytable" aria-label="Cerrar">✕</button>
           </div>
           <div class="modal-body">
-            <p>Alinea <strong>3 símbolos iguales</strong> en la línea central dorada para el premio mayor, o <strong>2 iguales</strong> para recuperar y multiplicar tu apuesta.</p>
-            <div class="hand-ladder">
-              ${SLOT_SYMBOLS.map(
-                (s) =>
-                  `<div><strong>${s.glyph} ${s.name}</strong> — 3×: <code>×${s.payout3}</code> · 2×: <code>×${s.payout2}</code></div>`
-              ).join('')}
+            <p class="paytable-rule">
+              <strong>Solo cuenta la fila central dorada.</strong> Consigue <strong>3 símbolos iguales</strong> en la fila de en medio para ganar el premio indicado:
+            </p>
+            <div class="paytable-bet-bar">
+              <span>Premios para tu apuesta actual:</span>
+              <div class="paytable-bet-stepper">
+                <button class="btn-bet-step" data-slot-action="bet-down" ${spinning ? 'disabled' : ''} aria-label="Reducir apuesta">−</button>
+                <span class="paytable-bet-value">${FISH_CHIP_SVG}<strong>${bet.toLocaleString('es-ES')}</strong></span>
+                <button class="btn-bet-step" data-slot-action="bet-up" ${spinning ? 'disabled' : ''} aria-label="Subir apuesta">+</button>
+              </div>
             </div>
-            <p class="shortcuts-hint"><strong>Controles:</strong> <code>Espacio</code> o clic/arrastre en la <strong>palanca 3D</strong> para tirar · <code>+</code> / <code>-</code> Apuesta · <code>Esc</code> Salir</p>
+            <div class="paytable-list">
+              ${rowsHtml}
+            </div>
+            <p class="shortcuts-hint"><strong>Controles:</strong> <code>Espacio</code> o <strong>palanca 3D</strong> para tirar · <code>G</code> Guía de premios · <code>+</code> / <code>-</code> Apuesta · <code>Esc</code> Salir</p>
           </div>
         </div>
       </div>
@@ -184,15 +233,16 @@ export class SlotsHud {
 
           <div class="hud-actions">
             ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
+            <button class="standup-btn slots-guide-btn ${this.showPaytable ? 'is-active' : ''}" data-slot-action="toggle-paytable" title="Ver cuánto paga cada símbolo en combinación de 3 (G)" aria-label="Guía de premios">
+              <span>🏆 Premios</span>
+              <kbd>G</kbd>
+            </button>
             <button class="standup-btn" data-slot-action="exit" ${spinning ? 'disabled' : ''} title="Volver al salón 3D (Esc)">
               <span>← Salir</span>
               <kbd>Esc</kbd>
             </button>
             <button class="icon-btn" data-slot-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
               ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-slot-action="open-paytable" title="Tabla de premios" aria-label="Tabla de premios">
-              ?
             </button>
           </div>
         </header>
@@ -273,8 +323,9 @@ export class SlotsHud {
             this.callbacks.onSoundToggle();
             this.render();
             break;
-          case 'open-paytable':
-            this.showPaytable = true;
+          case 'toggle-paytable':
+            this.showNpcModal = false;
+            this.showPaytable = !this.showPaytable;
             this.render();
             break;
           case 'close-paytable':

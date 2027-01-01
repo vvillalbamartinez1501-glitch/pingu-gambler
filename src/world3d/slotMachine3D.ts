@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { SLOT_SYMBOLS, SpinOutcome, WinTier } from '../slots/slotsEngine';
+import {
+  REEL_STRIP_LENGTH,
+  REEL_STRIPS,
+  SLOT_SYMBOLS,
+  SpinOutcome,
+  WinTier,
+} from '../slots/slotsEngine';
 import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
 
 // Shared materials & coin geometry across all 3 Glacial Slots cabinets
@@ -24,17 +30,23 @@ const sharedSlotIcePanelMat = new THREE.MeshStandardMaterial({
   metalness: 0.3,
 });
 const sharedSlotBackMat = new THREE.MeshBasicMaterial({ color: 0x05101a });
-const sharedSlotPaylineMat = new THREE.MeshBasicMaterial({
-  color: 0xf5b841,
+const sharedSlotDimRowMat = new THREE.MeshBasicMaterial({
+  color: 0x04101d,
   transparent: true,
-  opacity: 0.55,
+  opacity: 0.44,
+  depthWrite: false,
+});
+const sharedSlotDividerMat = new THREE.MeshBasicMaterial({
+  color: 0x0b2236,
+  transparent: true,
+  opacity: 0.65,
 });
 const sharedSlotGlassMat = new THREE.MeshStandardMaterial({
   color: 0xe0f2fe,
   roughness: 0.06,
   metalness: 0.2,
   transparent: true,
-  opacity: 0.14,
+  opacity: 0.12,
 });
 const sharedSlotKnobMat = new THREE.MeshStandardMaterial({
   color: 0xe11d48,
@@ -54,12 +66,17 @@ const sharedSlotIceCoinMat = new THREE.MeshStandardMaterial({
   roughness: 0.18,
   metalness: 0.72,
 });
+
+const REEL_RADIUS = 0.36;
+const SLICE_ANGLE = (Math.PI * 2) / REEL_STRIP_LENGTH;
+
 const sharedReelGeo = (() => {
-  const g = new THREE.CylinderGeometry(0.24, 0.24, 0.25, 24, 1, true);
+  const g = new THREE.CylinderGeometry(REEL_RADIUS, REEL_RADIUS, 0.25, 28, 1, true);
   g.rotateZ(Math.PI / 2);
   return g;
 })();
-let sharedReelMat: THREE.MeshStandardMaterial | null = null;
+
+const sharedReelMats: (THREE.MeshStandardMaterial | null)[] = [null, null, null];
 let sharedMarqueeFaceMat: THREE.MeshStandardMaterial | null = null;
 
 export interface SlotMachineAudioHooks {
@@ -70,25 +87,24 @@ export interface SlotMachineAudioHooks {
   onCoinClatter?: (count: number) => void;
 }
 
-const SYMBOL_COUNT = SLOT_SYMBOLS.length;
-const SLICE_ANGLE = (Math.PI * 2) / SYMBOL_COUNT;
-
-let cachedReelTexture: THREE.CanvasTexture | null = null;
+const cachedReelTextures: (THREE.CanvasTexture | null)[] = [null, null, null];
 let cachedMarqueeTexture: THREE.CanvasTexture | null = null;
 
-function getReelStripTexture(): THREE.CanvasTexture {
-  if (cachedReelTexture) return cachedReelTexture;
+function getReelStripTexture(reelIndex: number): THREE.CanvasTexture {
+  const cached = cachedReelTextures[reelIndex];
+  if (cached) return cached;
 
-  const w = 1400;
-  const h = 220;
+  const strip = REEL_STRIPS[reelIndex];
+  const sliceW = 160;
+  const w = sliceW * strip.length;
+  const h = 240;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  const sliceW = w / SYMBOL_COUNT;
-
-  SLOT_SYMBOLS.forEach((sym, i) => {
+  strip.forEach((symIdx, i) => {
+    const sym = SLOT_SYMBOLS[symIdx];
     const x0 = i * sliceW;
 
     // Subtle frosted ivory-ice tile background
@@ -99,8 +115,8 @@ function getReelStripTexture(): THREE.CanvasTexture {
     ctx.fillStyle = grad;
     ctx.fillRect(x0, 0, sliceW, h);
 
-    // Top/bottom brass divider lines between symbols
-    ctx.strokeStyle = 'rgba(15, 42, 66, 0.25)';
+    // Tile border lines between rows
+    ctx.strokeStyle = 'rgba(15, 42, 66, 0.28)';
     ctx.lineWidth = 4;
     ctx.strokeRect(x0 + 2, 4, sliceW - 4, h - 8);
 
@@ -112,24 +128,24 @@ function getReelStripTexture(): THREE.CanvasTexture {
 
     ctx.fillStyle = sym.bgColor;
     ctx.beginPath();
-    ctx.arc(0, 0, 68, 0, Math.PI * 2);
+    ctx.arc(0, 0, 62, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = sym.accentColor;
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 5.5;
     ctx.stroke();
 
     // Symbol glyph
     ctx.fillStyle = sym.id === 'seven' ? '#fb7185' : '#ffffff';
-    ctx.font = sym.id === 'seven' ? 'bold 92px Georgia, serif' : '78px sans-serif';
+    ctx.font = sym.id === 'seven' ? 'bold 84px Georgia, serif' : '70px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(sym.glyph, 0, 4);
 
     // Tiny crown accent on King Penguin
     if (sym.id === 'king_penguin') {
-      ctx.font = '32px sans-serif';
-      ctx.fillText('👑', 0, -44);
+      ctx.font = '28px sans-serif';
+      ctx.fillText('👑', 0, -40);
     }
 
     ctx.restore();
@@ -138,7 +154,7 @@ function getReelStripTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  cachedReelTexture = tex;
+  cachedReelTextures[reelIndex] = tex;
   return tex;
 }
 
@@ -165,11 +181,11 @@ function getMarqueeTexture(): THREE.CanvasTexture {
   ctx.font = 'bold 46px Cinzel, Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('GLACIAL SLOTS', 256, 66);
+  ctx.fillText('GLACIAL SLOTS', 256, 64);
 
   ctx.fillStyle = '#7dd3fc';
-  ctx.font = 'bold 20px Inter, sans-serif';
-  ctx.fillText('❄  ICEBERG LOUNGE JACKPOT ×50  ❄', 256, 118);
+  ctx.font = 'bold 19px Inter, sans-serif';
+  ctx.fillText('❄  3×3 · FILA CENTRAL · JACKPOT ×100  ❄', 256, 118);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -204,6 +220,7 @@ export class SlotMachine3D {
   private readonly leverPivot = new THREE.Group();
   private readonly ledMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly topperBulbMat: THREE.MeshStandardMaterial;
+  private readonly paylineFrameMat: THREE.MeshStandardMaterial;
   private readonly coinGroup = new THREE.Group();
   private readonly coins: TrayCoin[] = [];
 
@@ -227,7 +244,15 @@ export class SlotMachine3D {
       roughness: 0.15,
     });
 
-    // Batch all static cabinet parts by material (turns ~18 meshes per machine into ~5 draw calls!)
+    this.paylineFrameMat = new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.75,
+      roughness: 0.2,
+      metalness: 0.7,
+    });
+
+    // Batch all static cabinet parts by material
     const batcher = new StaticMeshBatcher();
 
     const baseGeo = new THREE.BoxGeometry(1.22, 0.92, 0.86);
@@ -260,13 +285,21 @@ export class SlotMachine3D {
     batcher.add(marqueeBoxGeo, sharedSlotGoldMat, makeMatrix(0, 2.22, -0.03));
     marqueeBoxGeo.dispose();
 
-    const frameRimGeo = new THREE.BoxGeometry(1.02, 0.58, 0.08);
-    batcher.add(frameRimGeo, sharedSlotGoldMat, makeMatrix(0, 1.54, 0.35));
-    frameRimGeo.dispose();
+    // 4-piece hollow bezel framing the 3x3 reel window (unobstructed depth for all 3 rows)
+    const bezelTopBottomGeo = new THREE.BoxGeometry(1.04, 0.06, 0.13);
+    batcher.add(bezelTopBottomGeo, sharedSlotGoldMat, makeMatrix(0, 1.54 + 0.26, 0.4));
+    batcher.add(bezelTopBottomGeo, sharedSlotGoldMat, makeMatrix(0, 1.54 - 0.26, 0.4));
+    bezelTopBottomGeo.dispose();
 
-    const arrowGeo = new THREE.ConeGeometry(0.035, 0.075, 4);
-    batcher.add(arrowGeo, sharedSlotGoldMat, makeMatrix(-0.46, 1.54, 0.41, 0, 0, -Math.PI / 2));
-    batcher.add(arrowGeo, sharedSlotGoldMat, makeMatrix(0.46, 1.54, 0.41, 0, 0, Math.PI / 2));
+    const bezelSideGeo = new THREE.BoxGeometry(0.07, 0.58, 0.13);
+    batcher.add(bezelSideGeo, sharedSlotGoldMat, makeMatrix(-0.485, 1.54, 0.4));
+    batcher.add(bezelSideGeo, sharedSlotGoldMat, makeMatrix(0.485, 1.54, 0.4));
+    bezelSideGeo.dispose();
+
+    // Golden arrows pointing directly at the middle row
+    const arrowGeo = new THREE.ConeGeometry(0.038, 0.08, 4);
+    batcher.add(arrowGeo, sharedSlotGoldMat, makeMatrix(-0.455, 1.54, 0.47, 0, 0, -Math.PI / 2));
+    batcher.add(arrowGeo, sharedSlotGoldMat, makeMatrix(0.455, 1.54, 0.47, 0, 0, Math.PI / 2));
     arrowGeo.dispose();
 
     const deckGeo = new THREE.BoxGeometry(1.16, 0.16, 0.34);
@@ -304,29 +337,26 @@ export class SlotMachine3D {
     freezeStaticObject(topperDome);
     this.group.add(topperDome);
 
-    const windowBack = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.48), sharedSlotBackMat);
-    windowBack.position.set(0, 1.54, 0.36);
+    // Dark recessed backing behind the 3x3 reels
+    const windowBack = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.48), sharedSlotBackMat);
+    windowBack.position.set(0, 1.54, 0.345);
     freezeStaticObject(windowBack);
     this.group.add(windowBack);
 
-    const payline = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.007, 0.008), sharedSlotPaylineMat);
-    payline.position.set(0, 1.54, 0.405);
-    freezeStaticObject(payline);
-    this.group.add(payline);
-
-    if (!sharedReelMat) {
-      sharedReelMat = new THREE.MeshStandardMaterial({
-        map: getReelStripTexture(),
-        roughness: 0.28,
-        metalness: 0.08,
-      });
-    }
-
+    // 3x3 Reels (3 columns, each showing top, middle, and bottom rows cleanly)
     const reelXs = [-0.29, 0, 0.29];
     reelXs.forEach((rx, idx) => {
-      const reelMesh = new THREE.Mesh(sharedReelGeo, sharedReelMat!);
-      reelMesh.position.set(rx, 1.54, 0.16);
-      const initAngle = (idx + 0.5) * SLICE_ANGLE;
+      if (!sharedReelMats[idx]) {
+        sharedReelMats[idx] = new THREE.MeshStandardMaterial({
+          map: getReelStripTexture(idx),
+          roughness: 0.28,
+          metalness: 0.08,
+        });
+      }
+
+      const reelMesh = new THREE.Mesh(sharedReelGeo, sharedReelMats[idx]!);
+      reelMesh.position.set(rx, 1.54, 0.08);
+      const initAngle = (idx * 2 + 0.5) * SLICE_ANGLE;
       reelMesh.rotation.x = initAngle;
       this.group.add(reelMesh);
 
@@ -342,8 +372,37 @@ export class SlotMachine3D {
       });
     });
 
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.48), sharedSlotGlassMat);
-    glass.position.set(0, 1.54, 0.4);
+    // Subtle vertical column dividers separating the 3 reels
+    for (const dx of [-0.145, 0.145]) {
+      const divider = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.46, 0.008), sharedSlotDividerMat);
+      divider.position.set(dx, 1.54, 0.448);
+      freezeStaticObject(divider);
+      this.group.add(divider);
+    }
+
+    // Subtle dark visor strips over top & bottom rows so the active middle row pops out
+    const dimStripGeo = new THREE.PlaneGeometry(0.9, 0.15);
+    const topDim = new THREE.Mesh(dimStripGeo, sharedSlotDimRowMat);
+    topDim.position.set(0, 1.54 + 0.156, 0.452);
+    freezeStaticObject(topDim);
+    const bottomDim = new THREE.Mesh(dimStripGeo, sharedSlotDimRowMat);
+    bottomDim.position.set(0, 1.54 - 0.156, 0.452);
+    freezeStaticObject(bottomDim);
+    this.group.add(topDim, bottomDim);
+
+    // Bright golden rails framing the active middle row (only row that counts)
+    const paylineRailGeo = new THREE.BoxGeometry(0.9, 0.012, 0.012);
+    const paylineTop = new THREE.Mesh(paylineRailGeo, this.paylineFrameMat);
+    paylineTop.position.set(0, 1.54 + 0.081, 0.456);
+    freezeStaticObject(paylineTop);
+    const paylineBottom = new THREE.Mesh(paylineRailGeo, this.paylineFrameMat);
+    paylineBottom.position.set(0, 1.54 - 0.081, 0.456);
+    freezeStaticObject(paylineBottom);
+    this.group.add(paylineTop, paylineBottom);
+
+    // Front protective glass over the 3x3 window
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.48), sharedSlotGlassMat);
+    glass.position.set(0, 1.54, 0.46);
     freezeStaticObject(glass);
     this.group.add(glass);
 
@@ -363,7 +422,7 @@ export class SlotMachine3D {
     freezeStaticObject(btnInst);
     this.group.add(btnInst, this.coinGroup);
 
-    // 6. Articulated Physical 3D Side Lever (Right side)
+    // Articulated Physical 3D Side Lever (Right side)
     const leverHub = new THREE.Mesh(
       new THREE.CylinderGeometry(0.09, 0.1, 0.12, 12),
       sharedSlotGoldMat
@@ -418,13 +477,16 @@ export class SlotMachine3D {
     this.leverAnimProgress = 0;
     this.audio.onLeverPull?.();
 
-    // Staggered durations — Reel 3 gets extra dramatic suspense when Reels 1 & 2 match!
+    // Staggered durations — Reel 3 gets extra dramatic suspense when Reels 1 & 2 match on middle row
     const durations = [1.05, 1.65, outcome.isNearMiss ? 2.85 : 2.25];
     const extraSpins = [3, 5, outcome.isNearMiss ? 8 : 6];
 
     this.reels.forEach((reel, idx) => {
       const targetSymbolIdx = outcome.indices[idx];
-      const desiredMod = (targetSymbolIdx + 0.5) * SLICE_ANGLE;
+      const strip = REEL_STRIPS[idx];
+      const basePos = strip.indexOf(targetSymbolIdx);
+      const stripPos = basePos >= 0 ? basePos : 0;
+      const desiredMod = (stripPos + 0.5) * SLICE_ANGLE;
       const currentMod = ((reel.angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       let delta = desiredMod - currentMod;
       if (delta <= 0) delta += Math.PI * 2;
@@ -475,15 +537,15 @@ export class SlotMachine3D {
     if (this.leverPulling) {
       this.leverAnimProgress = Math.min(1, this.leverAnimProgress + dt / 0.58);
       const t = this.leverAnimProgress;
-      // Pull forward (+X rotation) smoothly then spring back
       let angleX = 0;
       if (t < 0.42) {
         const p = t / 0.42;
         angleX = Math.sin(p * Math.PI * 0.5) * 1.15;
       } else {
         const p = (t - 0.42) / 0.58;
-        // Damped spring return
-        angleX = 1.15 * Math.cos(p * Math.PI * 0.5) * (1 - p * 0.2) - Math.sin(p * Math.PI * 2) * 0.08 * (1 - p);
+        angleX =
+          1.15 * Math.cos(p * Math.PI * 0.5) * (1 - p * 0.2) -
+          Math.sin(p * Math.PI * 2) * 0.08 * (1 - p);
       }
       this.leverPivot.rotation.x = Math.max(-0.12, angleX);
       if (t >= 1) {
@@ -501,7 +563,6 @@ export class SlotMachine3D {
       r.elapsed += dt;
       const t = Math.min(1, r.elapsed / r.duration);
 
-      // Smooth ease-out with tiny mechanical overshoot settle on final 8%
       let eased: number;
       if (t < 0.92) {
         const u = t / 0.92;
@@ -560,12 +621,14 @@ export class SlotMachine3D {
       this.cameraShakeIntensity = Math.max(0, this.cameraShakeIntensity - dt * 0.075);
     }
 
-    // 4. LED & Topper Dome lighting states
+    // 4. LED, Topper Dome & Middle-Row Payline lighting states
     if (this.winFlashTimer > 0) {
       this.winFlashTimer -= dt;
       const flash = Math.sin(elapsed * 22) > 0;
       this.topperBulbMat.emissive.setHex(flash ? 0xfbbf24 : 0x38bdf8);
       this.topperBulbMat.emissiveIntensity = flash ? 3.2 : 1.4;
+      this.paylineFrameMat.emissive.setHex(flash ? 0xfef08a : 0xf59e0b);
+      this.paylineFrameMat.emissiveIntensity = flash ? 2.8 : 1.1;
       this.ledMaterials.forEach((m, i) => {
         const alt = (flash && i === 0) || (!flash && i === 1);
         m.emissive.setHex(alt ? 0xf5b841 : 0x38bdf8);
@@ -575,6 +638,8 @@ export class SlotMachine3D {
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 14);
       this.topperBulbMat.emissive.setHex(0xf59e0b);
       this.topperBulbMat.emissiveIntensity = 1.1 + pulse * 1.1;
+      this.paylineFrameMat.emissive.setHex(0xf59e0b);
+      this.paylineFrameMat.emissiveIntensity = 0.65 + pulse * 0.65;
       this.ledMaterials.forEach((m, i) => {
         m.emissive.setHex(i === 0 ? 0xf5b841 : 0x38bdf8);
         m.emissiveIntensity = 0.9 + pulse * 1.0;
@@ -583,6 +648,8 @@ export class SlotMachine3D {
       const breathe = 0.5 + 0.5 * Math.sin(elapsed * 2.4);
       this.topperBulbMat.emissive.setHex(0xf59e0b);
       this.topperBulbMat.emissiveIntensity = 0.55 + breathe * 0.35;
+      this.paylineFrameMat.emissive.setHex(0xf59e0b);
+      this.paylineFrameMat.emissiveIntensity = 0.65 + breathe * 0.3;
       this.ledMaterials.forEach((m) => {
         m.emissive.setHex(0x38bdf8);
         m.emissiveIntensity = 0.65 + breathe * 0.5;
@@ -599,7 +666,6 @@ export class SlotMachine3D {
       c.mesh.rotation.y += c.rotSpeed.y * dt;
       c.mesh.rotation.z += c.rotSpeed.z * dt;
 
-      // Bounce on tray bottom (y = 0.62) & clamp inside tray bounds
       if (c.mesh.position.y < 0.62) {
         c.mesh.position.y = 0.62;
         c.vel.y = Math.abs(c.vel.y) * 0.38;
