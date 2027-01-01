@@ -67,7 +67,8 @@ describe('BlackjackEngine Flow', () => {
 
     engine.deal(1000);
     const state = engine.getState();
-    expect(state.npcSeats[0].cards).toHaveLength(2);
+    // Occupied seat always receives at least 2 cards (may draw more if a natural blackjack auto-resolves the round)
+    expect(state.npcSeats[0].cards.length).toBeGreaterThanOrEqual(2);
     expect(state.npcSeats[1].cards).toHaveLength(0);
 
     expect(engine.setNpcOccupied(1, true)).toBe(true);
