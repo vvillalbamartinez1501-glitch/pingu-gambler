@@ -8,6 +8,7 @@ import { EconomyManager } from './economy/economyManager';
 import { FishRunEngine } from './fishrun/fishRunEngine';
 import { MinesEngine } from './mines/minesEngine';
 import { LocalMultiplayerSimulator } from './multiplayer/localSimulator';
+import { OnlineMultiplayerController } from './multiplayer/onlineController';
 import { getActivityLabel, worldModeToActivity } from './multiplayer/presence';
 import { PlinkoEngine } from './plinko/plinkoEngine';
 import { PokerEngine } from './poker/engine';
@@ -173,6 +174,7 @@ window.addEventListener('keydown', unlockAudioOnce, { once: true });
 
 let casinoWorld: CasinoWorld;
 let multiplayerSim: LocalMultiplayerSimulator | null = null;
+let onlineController: OnlineMultiplayerController | null = null;
 
 const refreshAllHuds = () => {
   syncExploreHud();
@@ -792,6 +794,9 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
   },
   onFrame: (dt) => {
     multiplayerSim?.update(dt);
+    if (onlineController) {
+      onlineController.update(casinoWorld.getLocalPresenceSnapshot());
+    }
   },
 });
 
@@ -806,7 +811,13 @@ multiplayerSim = new LocalMultiplayerSimulator(
   casinoWorld.getRemotePlayersManager()
 );
 
-new MultiplayerHud(multiplayerHudRoot, exploreRoomBtn, economy, multiplayerSim, {
+onlineController = new OnlineMultiplayerController(
+  economy,
+  casinoWorld.getRemotePlayersManager(),
+  multiplayerSim
+);
+
+new MultiplayerHud(multiplayerHudRoot, exploreRoomBtn, economy, multiplayerSim, onlineController, {
   onEconomyChange: () => {
     refreshAllHuds();
   },
