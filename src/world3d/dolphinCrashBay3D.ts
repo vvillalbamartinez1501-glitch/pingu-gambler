@@ -17,16 +17,6 @@ interface IcebergProp {
   bobPhase: number;
 }
 
-interface BubbleParticle {
-  mesh: THREE.Mesh;
-  vx: number;
-  vy: number;
-  vz: number;
-  life: number;
-  maxLife: number;
-  active: boolean;
-}
-
 interface DolphinRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
@@ -59,15 +49,11 @@ export class DolphinCrashBay3D {
   private readonly trailGeo: THREE.BufferGeometry;
   private readonly trailPositions: Float32Array;
   private readonly trailMat: THREE.LineBasicMaterial;
-  private readonly trailGlowMeshes: THREE.Mesh[] = [];
-  private readonly trailGlowMat: THREE.MeshBasicMaterial;
 
   // Aquatic environment
   private readonly waterMat: THREE.MeshStandardMaterial;
   private readonly causticShafts: Array<{ mesh: THREE.Mesh; baseX: number; phase: number }> = [];
   private readonly icebergs: IcebergProp[] = [];
-  private readonly bubbles: BubbleParticle[] = [];
-  private readonly splashParticles: BubbleParticle[] = [];
   private readonly consoleAccentMat: THREE.MeshBasicMaterial;
 
   // Chibi Vinyl Penguins (Host + 2 Spectators)
@@ -92,7 +78,6 @@ export class DolphinCrashBay3D {
   private crashShake = 0;
   private cashOutFlash = 0;
   private scrollDistance = 0;
-  private bubbleSpawnTimer = 0;
   private pulseAudioTimer = 0;
   private trailSampleTimer = 0;
   private dolphinPos = new THREE.Vector3(-1.35, TANK_CENTER_Y - 0.15, 0.05);
@@ -353,64 +338,6 @@ export class DolphinCrashBay3D {
     trailLine.frustumCulled = false;
     this.group.add(trailLine);
 
-    this.trailGlowMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.55,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const beadGeo = new THREE.SphereGeometry(0.036, 8, 6);
-    for (let i = 0; i < 16; i++) {
-      const bead = new THREE.Mesh(beadGeo, this.trailGlowMat);
-      bead.visible = false;
-      this.group.add(bead);
-      this.trailGlowMeshes.push(bead);
-    }
-
-    // ===== 7. Bubble Wake & Crash Splash Pools =====
-    const bubbleGeo = new THREE.SphereGeometry(0.032, 8, 6);
-    const bubbleMat = new THREE.MeshBasicMaterial({
-      color: 0xe0f2fe,
-      transparent: true,
-      opacity: 0.65,
-    });
-    for (let i = 0; i < 28; i++) {
-      const mesh = new THREE.Mesh(bubbleGeo, bubbleMat);
-      mesh.visible = false;
-      this.group.add(mesh);
-      this.bubbles.push({
-        mesh,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        life: 0,
-        maxLife: 1,
-        active: false,
-      });
-    }
-
-    const splashGeo = new THREE.SphereGeometry(0.052, 8, 6);
-    const splashMat = new THREE.MeshBasicMaterial({
-      color: 0xbae6fd,
-      transparent: true,
-      opacity: 0.85,
-    });
-    for (let i = 0; i < 22; i++) {
-      const mesh = new THREE.Mesh(splashGeo, splashMat);
-      mesh.visible = false;
-      this.group.add(mesh);
-      this.splashParticles.push({
-        mesh,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        life: 0,
-        maxLife: 1,
-        active: false,
-      });
-    }
-
     // ===== 8. Chibi Vinyl Host Penguin & Spectators =====
     this.hostPenguin = new PenguinModel('dealer', 0.4, 0.92, false);
     this.hostPenguin.group.position.set(2.55, 0, 0.15);
@@ -656,7 +583,6 @@ export class DolphinCrashBay3D {
     this.crashAnimTime = 0.001;
     this.crashShake = 0.45;
     this.audioHooks.onCrash?.();
-    this.spawnCrashSplash(this.dolphinPos);
 
     this.hostPenguin.triggerGesture('lose');
     for (const s of this.spectators) {
@@ -671,41 +597,6 @@ export class DolphinCrashBay3D {
       '#fda4af',
       '#f43f5e'
     );
-  }
-
-  private spawnBubble(origin: THREE.Vector3, speedScale: number): void {
-    const slot = this.bubbles.find((b) => !b.active);
-    if (!slot) return;
-    slot.active = true;
-    slot.life = 0;
-    slot.maxLife = 0.75 + Math.random() * 0.7;
-    slot.mesh.position.set(
-      origin.x - 0.52 + (Math.random() - 0.5) * 0.12,
-      origin.y + (Math.random() - 0.5) * 0.12,
-      origin.z + (Math.random() - 0.5) * 0.18
-    );
-    const s = 0.55 + Math.random() * 0.95;
-    slot.mesh.scale.setScalar(s);
-    slot.vx = -(0.85 + Math.random() * 0.65) * speedScale;
-    slot.vy = 0.35 + Math.random() * 0.55;
-    slot.vz = (Math.random() - 0.5) * 0.22;
-    slot.mesh.visible = true;
-  }
-
-  private spawnCrashSplash(origin: THREE.Vector3): void {
-    for (const p of this.splashParticles) {
-      p.active = true;
-      p.life = 0;
-      p.maxLife = 0.65 + Math.random() * 0.55;
-      p.mesh.position.copy(origin);
-      const angle = Math.random() * Math.PI * 2;
-      const spd = 0.9 + Math.random() * 1.9;
-      p.vx = Math.cos(angle) * spd;
-      p.vy = 0.8 + Math.random() * 1.8;
-      p.vz = (Math.random() - 0.5) * 0.65;
-      p.mesh.scale.setScalar(0.7 + Math.random() * 0.8);
-      p.mesh.visible = true;
-    }
   }
 
   public getCameraShakeOffset(out: THREE.Vector3): THREE.Vector3 {
@@ -828,7 +719,6 @@ export class DolphinCrashBay3D {
 
       const color = this.computeMultiplierColor(this.rawMultiplier, this.tmpColorOut);
       this.trailMat.color.copy(color);
-      this.trailGlowMat.color.copy(color);
       this.dolphin.glowMat.color.copy(color);
       if (this.cashOutFlash > 0.05) {
         this.consoleAccentMat.color.setHex(0x34d399);
@@ -865,26 +755,6 @@ export class DolphinCrashBay3D {
       }
       this.trailGeo.attributes.position.needsUpdate = true;
 
-      for (let i = 0; i < this.trailGlowMeshes.length; i++) {
-        const sampleIdx = Math.min(TRAIL_POINTS - 1, i * 3);
-        const bead = this.trailGlowMeshes[i];
-        bead.visible = true;
-        bead.position.set(
-          this.trailPositions[sampleIdx * 3],
-          this.trailPositions[sampleIdx * 3 + 1],
-          this.trailPositions[sampleIdx * 3 + 2]
-        );
-        const s = (1 - i / this.trailGlowMeshes.length) * (0.7 + multProgress * 0.7);
-        bead.scale.setScalar(Math.max(0.15, s));
-      }
-
-      // Spawn bubble trail faster at higher multipliers
-      this.bubbleSpawnTimer -= safeDt;
-      if (this.bubbleSpawnTimer <= 0) {
-        this.bubbleSpawnTimer = Math.max(0.032, 0.14 - multProgress * 0.1);
-        this.spawnBubble(this.dolphinPos, 0.9 + multProgress * 1.6);
-      }
-
       // Rhythmic ascending sonar/bubble audio pulse while focused
       if (audioFocused) {
         this.pulseAudioTimer -= safeDt;
@@ -906,7 +776,6 @@ export class DolphinCrashBay3D {
       this.dolphin.tailPivot.rotation.z = Math.sin(elapsed * 22) * 0.42;
       this.dolphin.flukePivot.rotation.z = Math.sin(elapsed * 22 - 0.6) * 0.48;
       this.trailMat.color.setHex(0xf43f5e);
-      this.trailGlowMat.color.setHex(0xf43f5e);
     } else {
       // Calm gliding in betting phase
       const idleX = -1.25 + Math.sin(elapsed * 0.9) * 0.28;
@@ -923,42 +792,8 @@ export class DolphinCrashBay3D {
       this.consoleAccentMat.color.setHex(0x38bdf8);
       this.dolphin.glowMat.color.setHex(0x7dd3fc);
 
-      for (const bead of this.trailGlowMeshes) {
-        bead.visible = false;
-      }
       this.resetTrailPositions();
       this.trailGeo.attributes.position.needsUpdate = true;
-    }
-
-    // 4. Update bubble wake & crash splash particles
-    const tankTopY = TANK_CENTER_Y + TANK_HEIGHT * 0.46;
-    for (const b of this.bubbles) {
-      if (!b.active) continue;
-      b.life += safeDt;
-      if (b.life >= b.maxLife || b.mesh.position.y > tankTopY || b.mesh.position.x < -TANK_WIDTH * 0.48) {
-        b.active = false;
-        b.mesh.visible = false;
-        continue;
-      }
-      b.mesh.position.x += b.vx * safeDt;
-      b.mesh.position.y += b.vy * safeDt;
-      b.mesh.position.z += b.vz * safeDt;
-    }
-
-    for (const p of this.splashParticles) {
-      if (!p.active) continue;
-      p.life += safeDt;
-      if (p.life >= p.maxLife) {
-        p.active = false;
-        p.mesh.visible = false;
-        continue;
-      }
-      p.vy -= 4.2 * safeDt;
-      p.mesh.position.x += p.vx * safeDt;
-      p.mesh.position.y += p.vy * safeDt;
-      p.mesh.position.z += p.vz * safeDt;
-      const fade = 1 - p.life / p.maxLife;
-      p.mesh.scale.setScalar(Math.max(0.08, fade));
     }
 
     // 5. Update Chibi Vinyl Penguins with progressive multiplier excitement!

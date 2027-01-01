@@ -46,16 +46,6 @@ interface BoxVisual {
   openedCountSnapshot: number;
 }
 
-interface ParticleItem {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
-  vel: THREE.Vector3;
-  rotSpeed: THREE.Vector3;
-  life: number;
-  maxLife: number;
-  kind: 'confetti' | 'smoke';
-}
-
 interface BoxesNpcSeat {
   seatIndex: number;
   seatLabel: string;
@@ -277,18 +267,15 @@ function buildTrapMesh(trapType: BoxTrapType, ghost: boolean): THREE.Group {
 export class BoxesTable3D {
   public readonly group = new THREE.Group();
   private readonly boxesContainer = new THREE.Group();
-  private readonly particlesContainer = new THREE.Group();
   private readonly audioHooks?: Boxes3DAudioHooks;
 
   private readonly hostPenguin: PenguinModel;
   private readonly npcSeats: BoxesNpcSeat[] = [];
-  private readonly burstLight: THREE.PointLight;
 
   private boxVisuals: BoxVisual[] = [];
   private currentBoxCount: BoxCountOption = 9;
   private hoveredIndex: number | null = null;
   private isPlaying = false;
-  private particles: ParticleItem[] = [];
   private shakeIntensity = 0;
   private shakeOffset = new THREE.Vector3();
 
@@ -297,12 +284,6 @@ export class BoxesTable3D {
 
     this.buildShowcaseTable();
     this.group.add(this.boxesContainer);
-    this.group.add(this.particlesContainer);
-
-    // Warm/icy reactive light above the boxes
-    this.burstLight = new THREE.PointLight(0xfbbf24, 0, 5.5);
-    this.burstLight.position.set(0, TABLE_TOP_Y + 0.85, 0);
-    this.group.add(this.burstLight);
 
     // Chibi Vinyl Host Penguin behind the showcase
     this.hostPenguin = new PenguinModel('dealer', 0.6, 0.98, false);
@@ -769,10 +750,6 @@ export class BoxesTable3D {
 
     if (event?.type === 'cashout') {
       this.revealUnopenedBoxesGhost(state.boxes);
-      this.spawnParticles(new THREE.Vector3(0, TABLE_TOP_Y + 0.5, 0), 'confetti', 28);
-      this.burstLight.color.setHex(0xfbbf24);
-      this.burstLight.position.set(0, TABLE_TOP_Y + 0.9, 0);
-      this.burstLight.intensity = 4.2;
       this.hostPenguin.triggerGesture('win');
       for (const s of this.npcSeats) {
         if (s.penguin.isOccupied()) s.penguin.triggerGesture('win');
@@ -781,61 +758,12 @@ export class BoxesTable3D {
     }
   }
 
-  private spawnParticles(origin: THREE.Vector3, kind: 'confetti' | 'smoke', count: number): void {
-    const colors =
-      kind === 'confetti'
-        ? [0xfbbf24, 0x38bdf8, 0x34d399, 0xfef08a, 0xf472b6]
-        : [0x94a3b8, 0xcbd5e1, 0x7dd3fc, 0xfb7185];
-
-    const geo =
-      kind === 'confetti'
-        ? new THREE.BoxGeometry(0.045, 0.045, 0.012)
-        : new THREE.SphereGeometry(0.055, 6, 6);
-
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: colors[i % colors.length],
-        transparent: true,
-        opacity: kind === 'confetti' ? 0.95 : 0.72,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.copy(origin);
-      this.particlesContainer.add(mesh);
-
-      const angle = Math.random() * Math.PI * 2;
-      const speed = kind === 'confetti' ? 0.8 + Math.random() * 1.4 : 0.35 + Math.random() * 0.65;
-      const vel = new THREE.Vector3(
-        Math.cos(angle) * speed,
-        kind === 'confetti' ? 1.6 + Math.random() * 1.4 : 0.75 + Math.random() * 0.75,
-        Math.sin(angle) * speed
-      );
-      const rotSpeed = new THREE.Vector3(
-        (Math.random() - 0.5) * 10,
-        (Math.random() - 0.5) * 10,
-        (Math.random() - 0.5) * 10
-      );
-
-      this.particles.push({
-        mesh,
-        mat,
-        vel,
-        rotSpeed,
-        life: 0,
-        maxLife: kind === 'confetti' ? 1.1 + Math.random() * 0.45 : 0.85 + Math.random() * 0.4,
-        kind,
-      });
-    }
-  }
-
   public getShakeOffset(out = new THREE.Vector3()): THREE.Vector3 {
     return out.copy(this.shakeOffset);
   }
 
   public update(elapsed: number, dt: number): void {
-    // 1. Decay reactive burst light & camera shake
-    if (this.burstLight.intensity > 0.02) {
-      this.burstLight.intensity = Math.max(0, this.burstLight.intensity - dt * 5.2);
-    }
+    // 1. Decay camera shake
     if (this.shakeIntensity > 0.001) {
       this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.4);
       this.shakeOffset.set(
@@ -917,16 +845,11 @@ export class BoxesTable3D {
 
           if (vis.pendingRevealEvent && tOpen >= 0.45) {
             vis.pendingRevealEvent = false;
-            const burstPos = vis.basePos.clone().add(new THREE.Vector3(0, 0.42, 0));
 
             if (vis.revealedKind === 'prize') {
               vis.baseMat.color.setHex(0x0f5132);
               vis.baseMat.emissive.setHex(0x10b981);
               vis.baseMat.emissiveIntensity = 0.45;
-              this.spawnParticles(burstPos, 'confetti', vis.isClearedReveal ? 30 : 14);
-              this.burstLight.color.setHex(0xfbbf24);
-              this.burstLight.position.copy(burstPos).add(new THREE.Vector3(0, 0.35, 0));
-              this.burstLight.intensity = vis.isClearedReveal ? 4.5 : 2.6;
               this.audioHooks?.onPrizeReveal?.(vis.openedCountSnapshot, vis.isClearedReveal);
 
               if (vis.isClearedReveal || vis.openedCountSnapshot >= 3) {
@@ -941,10 +864,6 @@ export class BoxesTable3D {
               vis.baseMat.color.setHex(0x7f1d1d);
               vis.baseMat.emissive.setHex(0xef4444);
               vis.baseMat.emissiveIntensity = 0.55;
-              this.spawnParticles(burstPos, 'smoke', 18);
-              this.burstLight.color.setHex(0xfb7185);
-              this.burstLight.position.copy(burstPos).add(new THREE.Vector3(0, 0.35, 0));
-              this.burstLight.intensity = 3.2;
               this.shakeIntensity = 0.9;
               this.audioHooks?.onTrapBust?.();
 
@@ -970,30 +889,6 @@ export class BoxesTable3D {
         vis.contentRoot.position.y = 0.38;
         vis.contentRoot.rotation.y += dt * 0.9;
       }
-    }
-
-    // 4. Update particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.life += dt;
-      if (p.life >= p.maxLife) {
-        this.particlesContainer.remove(p.mesh);
-        p.mat.dispose();
-        this.particles.splice(i, 1);
-        continue;
-      }
-      const progress = p.life / p.maxLife;
-      if (p.kind === 'confetti') {
-        p.vel.y -= 4.2 * dt;
-      } else {
-        p.vel.y += 0.35 * dt;
-        p.mesh.scale.setScalar(1 + progress * 1.35);
-      }
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.mesh.rotation.x += p.rotSpeed.x * dt;
-      p.mesh.rotation.y += p.rotSpeed.y * dt;
-      p.mesh.rotation.z += p.rotSpeed.z * dt;
-      p.mat.opacity = (1 - progress) * (p.kind === 'confetti' ? 0.95 : 0.65);
     }
   }
 

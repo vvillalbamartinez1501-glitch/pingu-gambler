@@ -23,7 +23,6 @@ import { disposeChibiPenguinResources } from './penguinChibiBuilder';
 import {
   EffectiveTier,
   PerformanceManager,
-  PerformanceSettings,
   QualityPreset,
 } from './perfManager';
 import { PlayerController } from './playerController';
@@ -72,12 +71,12 @@ export class CasinoWorld {
   private readonly chairHighlightRing: THREE.Mesh;
   private returnFromZone: InteractZone = 'poker';
   private animFrameId = 0;
+  private isTabHidden = false;
   private clock = new THREE.Clock();
-  private frameCounter = 0;
   private viewportWidth = 1;
   private viewportHeight = 1;
   private canvasRect: DOMRect;
-  private perfSettings: PerformanceSettings;
+  private lastVisibilityMode: WorldMode | null = null;
 
   // Smooth camera transition state
   private transitionProgress = 0;
@@ -121,24 +120,21 @@ export class CasinoWorld {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x040d17);
-    this.scene.fog = new THREE.FogExp2(0x05111d, 0.024);
 
     this.viewportWidth = container.clientWidth || window.innerWidth;
     this.viewportHeight = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(60, this.viewportWidth / this.viewportHeight, 0.1, 80);
+    this.camera = new THREE.PerspectiveCamera(60, this.viewportWidth / this.viewportHeight, 0.1, 45);
     this.updateResponsiveFov();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
+      antialias: false,
+      stencil: false,
+      precision: 'mediump',
+      powerPreference: 'default',
     });
     this.renderer.setSize(this.viewportWidth, this.viewportHeight);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = true;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.domElement.className = 'casino-canvas';
     this.container.appendChild(this.renderer.domElement);
     this.canvasRect = this.renderer.domElement.getBoundingClientRect();
@@ -214,15 +210,20 @@ export class CasinoWorld {
       }
     );
 
-    // Adaptive performance manager (auto-scales DPR / shadow cadence if a PC struggles)
+    // Disable shadow casting/receiving across the entire scene for minimum GPU overhead
+    this.scene.traverse((obj) => {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    });
+
+    // Adaptive performance manager (ultra-lightweight DPR scaling, zero shadows/blur)
     this.perf = new PerformanceManager((_settings, tier) => {
       if (this.perf && this.renderer && this.lounge) {
-        this.perfSettings = this.perf.applyToRenderer(this.renderer, this.lounge.tableSpot);
-        this.renderer.shadowMap.needsUpdate = true;
+        this.perf.applyToRenderer(this.renderer, this.lounge.tableSpot);
         this.callbacks.onQualityChange?.(this.perf.getPreset(), tier);
       }
     });
-    this.perfSettings = this.perf.applyToRenderer(this.renderer, this.lounge.tableSpot);
+    this.perf.applyToRenderer(this.renderer, this.lounge.tableSpot);
     this.callbacks.onQualityChange?.(this.perf.getPreset(), this.perf.getEffectiveTier());
 
     this.player = new PlayerController(this.scene, this.renderer.domElement, {
@@ -268,7 +269,46 @@ export class CasinoWorld {
     this.renderer.domElement.addEventListener('contextmenu', this.handleCanvasContextMenu);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerUp);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.animate();
+  }
+
+  private handleVisibilityChange = (): void => {
+    this.isTabHidden = document.hidden;
+    if (this.isTabHidden) {
+      if (this.animFrameId) {
+        cancelAnimationFrame(this.animFrameId);
+        this.animFrameId = 0;
+      }
+    } else if (!this.animFrameId) {
+      this.clock.getDelta(); // Discard accumulated background time
+      this.animate();
+    }
+  };
+
+  /**
+   * Hides all inactive 3D minigame stations when focused on a single game,
+   * eliminating off-screen draw calls and geometry overhead.
+   */
+  private updateStationVisibility(): void {
+    if (this.lastVisibilityMode === this.mode) return;
+    this.lastVisibilityMode = this.mode;
+
+    const showAll = this.mode === 'explore' || this.mode.startsWith('transition_');
+    const slotsRoot = this.lounge.slotMachine.group.parent ?? this.lounge.slotMachine.group;
+
+    this.lounge.pokerTable.group.visible = showAll || this.mode === 'poker';
+    slotsRoot.visible = showAll || this.mode === 'slots';
+    this.lounge.blackjackTable.group.visible = showAll || this.mode === 'blackjack';
+    this.lounge.rouletteTable.group.visible = showAll || this.mode === 'roulette';
+    this.lounge.plinkoBoard.group.visible = showAll || this.mode === 'plinko';
+    this.lounge.scratchKiosk.group.visible = showAll || this.mode === 'scratch';
+    this.lounge.fishRunTank.group.visible = showAll || this.mode === 'fishrun';
+    this.lounge.diceTable.group.visible = showAll || this.mode === 'dice';
+    this.lounge.minesTable.group.visible = showAll || this.mode === 'mines';
+    this.lounge.golfDartsZone.group.visible = showAll || this.mode === 'golfdarts';
+    this.lounge.boxesTable.group.visible = showAll || this.mode === 'boxes';
+    this.lounge.dolphinCrashBay.group.visible = showAll || this.mode === 'dolphin';
   }
 
   public getMode(): WorldMode {
@@ -1363,13 +1403,17 @@ export class CasinoWorld {
   }
 
   private animate = (): void => {
+    if (this.isTabHidden) {
+      this.animFrameId = 0;
+      return;
+    }
     this.animFrameId = requestAnimationFrame(this.animate);
     const rawDt = this.clock.getDelta();
     this.perf.recordFrame(rawDt);
 
     const dt = Math.min(rawDt, 0.05);
     const elapsed = this.clock.elapsedTime;
-    this.frameCounter++;
+    this.updateStationVisibility();
 
     // Mode-aware entity updates: skip off-screen stations when focused on a minigame
     for (const entity of this.lounge.animatedEntities) {
@@ -1771,22 +1815,12 @@ export class CasinoWorld {
       this.camera.lookAt(this.currentLook);
     }
 
-    // Only re-render the Poker spotlight shadow map when the Poker zone is actually in view
-    const shadowsNeeded =
-      this.perfSettings.shadowsEnabled &&
-      this.perfSettings.shadowUpdateInterval > 0 &&
-      (this.mode === 'explore' ||
-        this.mode === 'poker' ||
-        this.mode.startsWith('transition_'));
-    if (shadowsNeeded && this.frameCounter % this.perfSettings.shadowUpdateInterval === 0) {
-      this.renderer.shadowMap.needsUpdate = true;
-    }
-
     this.renderer.render(this.scene, this.camera);
   };
 
   public dispose(): void {
     cancelAnimationFrame(this.animFrameId);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('orientationchange', this.handleResize);
     window.removeEventListener('pointermove', this.handlePointerMove);

@@ -12,18 +12,6 @@ export interface ScratchKioskAudioHooks {
   onScratchGrain?: (intensity: number) => void;
 }
 
-interface ShavingParticle {
-  active: boolean;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-  rot: THREE.Euler;
-  rotVel: THREE.Vector3;
-  life: number;
-  maxLife: number;
-  scale: number;
-  isGold: boolean;
-}
-
 function createKioskSignTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
@@ -113,15 +101,6 @@ export class ScratchKiosk3D {
   private readonly coinGroup = new THREE.Group();
   private readonly tierDisplayMeshes = new Map<ScratchTierId, THREE.Mesh>();
   private readonly cardGroup = new THREE.Group();
-
-  // Instanced shaving & celebration particles (single draw call!)
-  private readonly particleCount = 90;
-  private readonly particleMesh: THREE.InstancedMesh;
-  private readonly particles: ShavingParticle[] = [];
-  private readonly dummy = new THREE.Object3D();
-  private readonly silverColor = new THREE.Color(0xdbeafe);
-  private readonly frostColor = new THREE.Color(0x94a3b8);
-  private readonly goldColor = new THREE.Color(0xfbbf24);
 
   private coinHovering = false;
   private coinPressing = false;
@@ -317,35 +296,6 @@ export class ScratchKiosk3D {
     this.coinGroup.add(coinDisc, coinRim);
     this.coinGroup.visible = false;
     this.cardGroup.add(this.coinGroup);
-
-    // ===== 7. 3D Ice/Silver Shaving & Gold Sparkle Particles =====
-    const flakeGeo = new THREE.OctahedronGeometry(0.014, 0);
-    const flakeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.particleMesh = new THREE.InstancedMesh(flakeGeo, flakeMat, this.particleCount);
-    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.particleMesh.frustumCulled = false;
-
-    for (let i = 0; i < this.particleCount; i++) {
-      this.particles.push({
-        active: false,
-        pos: new THREE.Vector3(),
-        vel: new THREE.Vector3(),
-        rot: new THREE.Euler(),
-        rotVel: new THREE.Vector3(),
-        life: 0,
-        maxLife: 0.5,
-        scale: 0,
-        isGold: false,
-      });
-      this.dummy.position.set(0, -100, 0);
-      this.dummy.scale.setScalar(0.0001);
-      this.dummy.updateMatrix();
-      this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-      this.particleMesh.setColorAt(i, this.silverColor);
-    }
-    this.particleMesh.instanceMatrix.needsUpdate = true;
-    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
-    this.cardGroup.add(this.particleMesh);
   }
 
   public getCameraWorld(): { pos: THREE.Vector3; lookAt: THREE.Vector3 } {
@@ -391,10 +341,8 @@ export class ScratchKiosk3D {
     if (winTier === 'jackpot' || winTier === 'big') {
       this.vendor.triggerGesture('win');
       this.winFlashTimer = winTier === 'jackpot' ? 2.4 : 1.5;
-      this.spawnGoldBurst(winTier === 'jackpot' ? 38 : 22);
     } else if (winTier === 'small') {
       this.vendor.triggerGesture('check');
-      this.spawnGoldBurst(10);
     } else {
       this.vendor.triggerGesture('lose');
     }
@@ -428,7 +376,6 @@ export class ScratchKiosk3D {
     if (res.scratchedNewCells > 0) {
       const intensity = Math.min(1.2, 0.45 + res.scratchedNewCells * 0.14);
       this.audioHooks.onScratchGrain?.(intensity);
-      this.spawnShavings(localX, localY, Math.min(6, 1 + Math.ceil(res.scratchedNewCells * 0.6)));
     }
 
     return { progress: res.progress, inScratchZone: res.inScratchZone };
@@ -438,64 +385,6 @@ export class ScratchKiosk3D {
     this.coinHovering = false;
     this.coinPressing = false;
     this.cardCanvas.resetStroke();
-  }
-
-  private spawnShavings(localX: number, localY: number, count: number): void {
-    let spawned = 0;
-    for (const p of this.particles) {
-      if (p.active) continue;
-      p.active = true;
-      p.isGold = false;
-      p.pos.set(
-        localX + (Math.random() - 0.5) * 0.04,
-        localY + (Math.random() - 0.5) * 0.04,
-        0.025
-      );
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 0.25 + Math.random() * 0.55;
-      p.vel.set(
-        Math.cos(angle) * speed,
-        Math.sin(angle) * speed + 0.35,
-        0.45 + Math.random() * 0.55
-      );
-      p.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      p.rotVel.set(
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 14
-      );
-      p.life = 0;
-      p.maxLife = 0.32 + Math.random() * 0.26;
-      p.scale = 0.65 + Math.random() * 0.75;
-      spawned++;
-      if (spawned >= count) break;
-    }
-  }
-
-  private spawnGoldBurst(count: number): void {
-    let spawned = 0;
-    for (const p of this.particles) {
-      if (p.active) continue;
-      p.active = true;
-      p.isGold = true;
-      p.pos.set((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.4, 0.05);
-      p.vel.set(
-        (Math.random() - 0.5) * 1.3,
-        0.65 + Math.random() * 1.15,
-        0.6 + Math.random() * 0.9
-      );
-      p.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      p.rotVel.set(
-        (Math.random() - 0.5) * 10,
-        (Math.random() - 0.5) * 10,
-        (Math.random() - 0.5) * 10
-      );
-      p.life = 0;
-      p.maxLife = 0.65 + Math.random() * 0.45;
-      p.scale = 1.0 + Math.random() * 0.9;
-      spawned++;
-      if (spawned >= count) break;
-    }
   }
 
   public update(elapsed: number, dt: number): void {
@@ -540,48 +429,6 @@ export class ScratchKiosk3D {
       const targetTiltZ = this.coinPressing ? -0.35 + Math.sin(elapsed * 42) * 0.06 : -0.15;
       this.coinGroup.rotation.x += (targetTiltX - this.coinGroup.rotation.x) * alpha;
       this.coinGroup.rotation.z += (targetTiltZ - this.coinGroup.rotation.z) * alpha;
-    }
-
-    // Update 3D frost/silver shavings & gold sparkle particles
-    let anyParticleUpdated = false;
-    for (let i = 0; i < this.particleCount; i++) {
-      const p = this.particles[i];
-      if (!p.active) continue;
-      anyParticleUpdated = true;
-      p.life += dt;
-      if (p.life >= p.maxLife) {
-        p.active = false;
-        this.dummy.position.set(0, -100, 0);
-        this.dummy.scale.setScalar(0.0001);
-        this.dummy.updateMatrix();
-        this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-        continue;
-      }
-
-      p.vel.y -= 2.4 * dt;
-      p.vel.z -= 1.1 * dt;
-      p.pos.addScaledVector(p.vel, dt);
-      p.rot.x += p.rotVel.x * dt;
-      p.rot.y += p.rotVel.y * dt;
-      p.rot.z += p.rotVel.z * dt;
-
-      const fade = 1 - p.life / p.maxLife;
-      this.dummy.position.copy(p.pos);
-      this.dummy.rotation.copy(p.rot);
-      this.dummy.scale.setScalar(p.scale * fade);
-      this.dummy.updateMatrix();
-      this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-      this.particleMesh.setColorAt(
-        i,
-        p.isGold ? this.goldColor : i % 2 === 0 ? this.silverColor : this.frostColor
-      );
-    }
-
-    if (anyParticleUpdated) {
-      this.particleMesh.instanceMatrix.needsUpdate = true;
-      if (this.particleMesh.instanceColor) {
-        this.particleMesh.instanceColor.needsUpdate = true;
-      }
     }
   }
 }

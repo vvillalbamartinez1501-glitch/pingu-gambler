@@ -217,7 +217,6 @@ export class GolfDartsZone3D {
 
   // Golf visuals
   private readonly golfBall: THREE.Mesh;
-  private readonly ballTrail: THREE.Mesh[] = [];
   private readonly flagPennant: THREE.Mesh;
   private readonly golfAimGuide: THREE.Group;
   private readonly golfAimArrow: THREE.Mesh;
@@ -388,21 +387,6 @@ export class GolfDartsZone3D {
     this.golfBall.position.set(0, GOLF_SURFACE_Y + 0.052, GOLF_TEE_Z);
     this.group.add(this.golfBall);
 
-    const trailGeo = new THREE.SphereGeometry(0.036, 8, 8);
-    for (let i = 0; i < 6; i++) {
-      const tMesh = new THREE.Mesh(
-        trailGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0x7dd3fc,
-          transparent: true,
-          opacity: 0,
-        })
-      );
-      tMesh.visible = false;
-      this.group.add(tMesh);
-      this.ballTrail.push(tMesh);
-    }
-
     // Golf Aim Guide Arrow
     this.golfAimGuide = new THREE.Group();
     this.golfAimGuide.position.set(0, GOLF_SURFACE_Y + 0.02, GOLF_TEE_Z);
@@ -552,9 +536,6 @@ export class GolfDartsZone3D {
     this.golfCupDropAnim = 0;
     this.golfBall.position.set(0, GOLF_SURFACE_Y + 0.052, GOLF_TEE_Z);
     this.golfBall.scale.setScalar(1);
-    for (const t of this.ballTrail) {
-      t.visible = false;
-    }
   }
 
   public launchShot(result: ShotResult, onImpact: () => void): void {
@@ -756,28 +737,9 @@ export class GolfDartsZone3D {
       this.golfBall.position.set(bx, GOLF_SURFACE_Y + 0.052, bz);
       this.golfBall.rotation.x -= dt * (1 - rawT) * 18;
 
-      // Update short glowing trail behind ball
-      for (let i = 0; i < this.ballTrail.length; i++) {
-        const lagT = Math.max(0, rawT - (i + 1) * 0.045);
-        const easedLag = 1 - Math.pow(1 - lagT, 3);
-        const om = 1 - easedLag;
-        const tx =
-          om * om * f.startPos.x +
-          2 * om * easedLag * f.controlX +
-          easedLag * easedLag * f.endPos.x;
-        const tz = THREE.MathUtils.lerp(f.startPos.z, f.endPos.z, easedLag);
-        const trail = this.ballTrail[i];
-        trail.visible = rawT < 0.96 && lagT > 0.01;
-        trail.position.set(tx, GOLF_SURFACE_Y + 0.036, tz);
-        const fade = (1 - i / this.ballTrail.length) * (1 - rawT * 0.85);
-        trail.scale.setScalar(Math.max(0.25, fade));
-        (trail.material as THREE.MeshBasicMaterial).opacity = fade * 0.55;
-      }
-
       if (rawT >= 1) {
         const finished = f;
         this.golfFlight = null;
-        for (const tr of this.ballTrail) tr.visible = false;
 
         if (finished.isHoleInOne) {
           this.golfCupDropAnim = 1;

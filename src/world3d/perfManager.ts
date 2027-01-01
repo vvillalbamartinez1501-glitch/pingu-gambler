@@ -13,21 +13,21 @@ export interface PerformanceSettings {
 
 const TIER_CONFIG: Record<EffectiveTier, Omit<PerformanceSettings, 'pixelRatio'> & { maxDpr: number }> = {
   high: {
-    maxDpr: 1.75,
-    shadowsEnabled: true,
-    shadowMapSize: 1024,
-    shadowUpdateInterval: 1,
-    reducedBackdropBlur: false,
+    maxDpr: 1.25,
+    shadowsEnabled: false,
+    shadowMapSize: 512,
+    shadowUpdateInterval: 0,
+    reducedBackdropBlur: true,
   },
   medium: {
-    maxDpr: 1.25,
-    shadowsEnabled: true,
+    maxDpr: 1.0,
+    shadowsEnabled: false,
     shadowMapSize: 512,
-    shadowUpdateInterval: 2,
+    shadowUpdateInterval: 0,
     reducedBackdropBlur: true,
   },
   low: {
-    maxDpr: 0.9,
+    maxDpr: 0.75,
     shadowsEnabled: false,
     shadowMapSize: 512,
     shadowUpdateInterval: 0,
@@ -69,13 +69,13 @@ export class PerformanceManager {
       // Ignore storage errors in private mode
     }
 
-    // Heuristic initial tier for low-core / mobile touch devices when in 'auto'
+    // Default to 'medium' (1.0x DPR max, zero shadows/blur) in 'auto' mode for minimal resource usage
     if (this.preset === 'auto') {
       const cores = navigator.hardwareConcurrency || 4;
       const isCoarsePointer =
         typeof window !== 'undefined' &&
         (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
-      this.effectiveTier = cores <= 2 || isCoarsePointer ? 'medium' : 'high';
+      this.effectiveTier = cores <= 2 || isCoarsePointer ? 'low' : 'medium';
     } else {
       this.effectiveTier = this.preset;
     }
@@ -108,7 +108,7 @@ export class PerformanceManager {
     this.autoDprScale = 1.0;
 
     if (next === 'auto') {
-      this.effectiveTier = 'high';
+      this.effectiveTier = 'medium';
       this.warmupFrames = 45;
     } else {
       this.effectiveTier = next;

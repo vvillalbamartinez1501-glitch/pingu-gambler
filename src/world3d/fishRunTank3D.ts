@@ -30,16 +30,6 @@ interface LaneVisual {
   x: number;
 }
 
-interface BubbleParticle {
-  x: number;
-  y: number;
-  z: number;
-  speed: number;
-  scale: number;
-  phase: number;
-  burstLife: number;
-}
-
 const CHANNEL_LEN = 4.6;
 const CHANNEL_DEPTH = 1.42;
 const WATER_FLOOR_Y = 0.84;
@@ -304,11 +294,6 @@ export class FishRunTank3D {
   private predatorChompFired = false;
   private predatorOnComplete: (() => void) | null = null;
   private cameraShakeTime = 0;
-
-  // Rising bubbles (InstancedMesh)
-  private readonly bubbleInst: THREE.InstancedMesh;
-  private readonly bubbles: BubbleParticle[] = [];
-  private readonly dummyObj = new THREE.Object3D();
 
   // Animated water surface
   private readonly waterSurfaceMesh: THREE.Mesh;
@@ -595,30 +580,6 @@ export class FishRunTank3D {
       this.group.add(p.group);
     }
 
-    // 8. Rising Bubbles InstancedMesh
-    const bubbleCount = 38;
-    this.bubbleInst = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.032, 8, 6),
-      new THREE.MeshBasicMaterial({
-        color: 0xe0f2fe,
-        transparent: true,
-        opacity: 0.62,
-      }),
-      bubbleCount
-    );
-    for (let i = 0; i < bubbleCount; i++) {
-      this.bubbles.push({
-        x: (Math.random() - 0.5) * (CHANNEL_LEN - 0.3),
-        y: WATER_FLOOR_Y + 0.08 + Math.random() * (waterHeight - 0.14),
-        z: (Math.random() - 0.5) * (CHANNEL_DEPTH - 0.3),
-        speed: 0.24 + Math.random() * 0.34,
-        scale: 0.55 + Math.random() * 0.85,
-        phase: Math.random() * Math.PI * 2,
-        burstLife: 0,
-      });
-    }
-    this.group.add(this.bubbleInst);
-
     // 9. Chibi Vinyl Host Penguin (behind tank) + 2 Spectators on stools
     this.hostPenguin = new PenguinModel('dealer', 0.4, 0.94, false);
     this.hostPenguin.group.position.set(0, 0.34, -CHANNEL_DEPTH / 2 - 0.55);
@@ -769,7 +730,6 @@ export class FishRunTank3D {
     this.currentStatus = isMaxWin ? 'cashed_out' : 'active';
     this.fishTargetX = laneIndexToX(step);
     this.fishDashBoost = 1.0;
-    this.spawnBubbleBurst(this.fishTargetX, 1.2, 0.14, 10);
 
     this.audioHooks.onSwimStep?.(step, FISH_RUN_TOTAL_STEPS);
 
@@ -798,7 +758,6 @@ export class FishRunTank3D {
     this.currentStatus = 'cashed_out';
     this.currentStep = step;
     this.fishDashBoost = 0.8;
-    this.spawnBubbleBurst(this.fishX, 1.35, 0.14, 14);
 
     this.audioHooks.onCashOut?.(multiplier);
     this.hostPenguin.triggerGesture('win');
@@ -832,7 +791,6 @@ export class FishRunTank3D {
     this.predatorChompFired = false;
     this.predatorOnComplete = onComplete ?? null;
 
-    this.spawnBubbleBurst(this.predatorTargetX, WATER_FLOOR_Y + 0.12, -0.25, 16);
     this.updateLaneHighlights();
 
     const predatorName =
@@ -846,22 +804,6 @@ export class FishRunTank3D {
         s.triggerGesture(gesture);
       }
     });
-  }
-
-  private spawnBubbleBurst(x: number, y: number, z: number, count: number): void {
-    let spawned = 0;
-    for (const b of this.bubbles) {
-      if (spawned >= count) break;
-      if (b.burstLife <= 0) {
-        b.x = x + (Math.random() - 0.5) * 0.36;
-        b.y = y + (Math.random() - 0.5) * 0.16;
-        b.z = z + (Math.random() - 0.5) * 0.28;
-        b.speed = 0.72 + Math.random() * 0.65;
-        b.scale = 0.9 + Math.random() * 1.1;
-        b.burstLife = 0.85;
-        spawned++;
-      }
-    }
   }
 
   private updateLaneHighlights(): void {
@@ -1010,7 +952,6 @@ export class FishRunTank3D {
           this.fishVisible = false;
           this.playerFish.group.visible = false;
           this.cameraShakeTime = 0.38;
-          this.spawnBubbleBurst(this.predatorTargetX, this.fishY, 0.14, 22);
           this.audioHooks.onPredatorChomp?.();
           this.hostPenguin.triggerGesture('lose');
           this.triggerSpectatorGestures('lose');
@@ -1045,28 +986,5 @@ export class FishRunTank3D {
         cb?.();
       }
     }
-
-    // 6. Update rising bubbles InstancedMesh
-    for (let i = 0; i < this.bubbles.length; i++) {
-      const b = this.bubbles[i];
-      b.y += b.speed * dt;
-      if (b.burstLife > 0) {
-        b.burstLife = Math.max(0, b.burstLife - dt);
-      }
-      if (b.y > WATER_SURFACE_Y - 0.04) {
-        b.y = WATER_FLOOR_Y + 0.08;
-        b.x = (Math.random() - 0.5) * (CHANNEL_LEN - 0.3);
-        b.z = (Math.random() - 0.5) * (CHANNEL_DEPTH - 0.3);
-        b.speed = 0.24 + Math.random() * 0.34;
-        b.scale = 0.55 + Math.random() * 0.85;
-        b.burstLife = 0;
-      }
-      const wobbleX = Math.sin(elapsed * 3.0 + b.phase) * 0.025;
-      this.dummyObj.position.set(b.x + wobbleX, b.y, b.z);
-      this.dummyObj.scale.setScalar(b.scale);
-      this.dummyObj.updateMatrix();
-      this.bubbleInst.setMatrixAt(i, this.dummyObj.matrix);
-    }
-    this.bubbleInst.instanceMatrix.needsUpdate = true;
   }
 }

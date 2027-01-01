@@ -24,18 +24,6 @@ interface TileVisual {
   hoverAmount: number;
 }
 
-interface BurstParticle {
-  active: boolean;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-  rot: THREE.Euler;
-  rotVel: THREE.Vector3;
-  life: number;
-  maxLife: number;
-  scale: number;
-  color: THREE.Color;
-}
-
 function createMinesSignTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
@@ -96,12 +84,6 @@ export class MinesTable3D {
     new THREE.Vector3(-1.82, 0, 0.55),
     new THREE.Vector3(1.82, 0, 0.55),
   ];
-
-  // Instanced explosion & celebration particles (single draw call)
-  private readonly particleCount = 110;
-  private readonly particleMesh: THREE.InstancedMesh;
-  private readonly particles: BurstParticle[] = [];
-  private readonly dummy = new THREE.Object3D();
 
   private hoveredIndex: number | null = null;
   private isPlaying = false;
@@ -403,34 +385,6 @@ export class MinesTable3D {
       this.group.add(spec.group);
       this.spectators.push(spec);
     }
-
-    // ===== 5. Instanced 3D Explosion & Celebration Particles =====
-    const partGeo = new THREE.OctahedronGeometry(0.042, 0);
-    const partMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.particleMesh = new THREE.InstancedMesh(partGeo, partMat, this.particleCount);
-    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.particleMesh.frustumCulled = false;
-
-    for (let i = 0; i < this.particleCount; i++) {
-      this.particles.push({
-        active: false,
-        pos: new THREE.Vector3(),
-        vel: new THREE.Vector3(),
-        rot: new THREE.Euler(),
-        rotVel: new THREE.Vector3(),
-        life: 0,
-        maxLife: 0.7,
-        scale: 0,
-        color: new THREE.Color(0x38bdf8),
-      });
-      this.dummy.scale.setScalar(0);
-      this.dummy.updateMatrix();
-      this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-      this.particleMesh.setColorAt(i, new THREE.Color(0x38bdf8));
-    }
-    this.particleMesh.instanceMatrix.needsUpdate = true;
-    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
-    this.boardGroup.add(this.particleMesh);
   }
 
   public getCameraTargetsWorld(): { pos: THREE.Vector3; lookAt: THREE.Vector3 } {
@@ -517,10 +471,6 @@ export class MinesTable3D {
         }
       }
     } else if (event === 'safe' && changedIndex !== undefined) {
-      const tile = this.tiles[changedIndex];
-      if (tile) {
-        this.spawnBurst(tile.root.position, 'gem', 16);
-      }
       const isStreak = state.revealedCount >= 5;
       this.host.triggerGesture(isStreak ? 'win' : 'check');
       for (let i = 0; i < this.spectators.length; i++) {
@@ -529,10 +479,6 @@ export class MinesTable3D {
         }
       }
     } else if (event === 'mine' && changedIndex !== undefined) {
-      const tile = this.tiles[changedIndex];
-      if (tile) {
-        this.spawnBurst(tile.root.position, 'explosion', 48);
-      }
       this.shakeTimer = this.shakeDuration;
       this.shakeStrength = 0.085;
       this.host.triggerGesture('lose');
@@ -543,7 +489,6 @@ export class MinesTable3D {
       }
     } else if (event === 'cashout') {
       this.winGlowTimer = 1.6;
-      this.spawnBurst(new THREE.Vector3(0, 0.2, 0), 'celebration', 42);
       this.host.triggerGesture('win');
       for (let i = 0; i < this.spectators.length; i++) {
         if (this.spectatorMeta[i].occupied) {
@@ -624,52 +569,6 @@ export class MinesTable3D {
     }
   }
 
-  private spawnBurst(
-    localOrigin: THREE.Vector3,
-    kind: 'gem' | 'explosion' | 'celebration',
-    count: number
-  ): void {
-    let spawned = 0;
-    for (let i = 0; i < this.particles.length && spawned < count; i++) {
-      const p = this.particles[i];
-      if (p.active) continue;
-      p.active = true;
-      p.pos.copy(localOrigin);
-      p.pos.y += 0.1;
-
-      const angle = Math.random() * Math.PI * 2;
-      const speed =
-        kind === 'explosion'
-          ? 1.4 + Math.random() * 2.4
-          : kind === 'celebration'
-            ? 0.9 + Math.random() * 1.9
-            : 0.55 + Math.random() * 1.1;
-      const upSpeed =
-        kind === 'explosion'
-          ? 1.8 + Math.random() * 2.4
-          : kind === 'celebration'
-            ? 2.2 + Math.random() * 2.0
-            : 1.2 + Math.random() * 1.3;
-
-      p.vel.set(Math.cos(angle) * speed, upSpeed, Math.sin(angle) * speed);
-      p.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      p.rotVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-      p.life = 0;
-      p.maxLife = kind === 'explosion' ? 0.58 + Math.random() * 0.35 : 0.72 + Math.random() * 0.4;
-      p.scale = kind === 'explosion' ? 0.8 + Math.random() * 0.9 : 0.65 + Math.random() * 0.65;
-
-      if (kind === 'explosion') {
-        const roll = Math.random();
-        p.color.setHex(roll < 0.4 ? 0xfb7185 : roll < 0.75 ? 0xf97316 : 0xbae6fd);
-      } else if (kind === 'celebration') {
-        p.color.setHex(Math.random() < 0.6 ? 0xfbbf24 : 0x38bdf8);
-      } else {
-        p.color.setHex(Math.random() < 0.65 ? 0xfde68a : 0x7dd3fc);
-      }
-      spawned++;
-    }
-  }
-
   public getShakeOffset(out: THREE.Vector3): THREE.Vector3 {
     if (this.shakeTimer <= 0) {
       return out.set(0, 0, 0);
@@ -737,44 +636,6 @@ export class MinesTable3D {
             vis.mineCoreMat.emissiveIntensity = 0.9 + Math.sin(elapsed * 16) * 0.5;
           }
         }
-      }
-    }
-
-    // Update instanced particles
-    let anyActive = false;
-    for (let i = 0; i < this.particles.length; i++) {
-      const p = this.particles[i];
-      if (!p.active) continue;
-      p.life += clampedDt;
-      if (p.life >= p.maxLife) {
-        p.active = false;
-        this.dummy.scale.setScalar(0);
-        this.dummy.updateMatrix();
-        this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-        anyActive = true;
-        continue;
-      }
-
-      p.vel.y -= 6.8 * clampedDt;
-      p.pos.addScaledVector(p.vel, clampedDt);
-      p.rot.x += p.rotVel.x * clampedDt;
-      p.rot.y += p.rotVel.y * clampedDt;
-      p.rot.z += p.rotVel.z * clampedDt;
-
-      const t = 1 - p.life / p.maxLife;
-      this.dummy.position.copy(p.pos);
-      this.dummy.rotation.copy(p.rot);
-      this.dummy.scale.setScalar(p.scale * t);
-      this.dummy.updateMatrix();
-      this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-      this.particleMesh.setColorAt(i, p.color);
-      anyActive = true;
-    }
-
-    if (anyActive) {
-      this.particleMesh.instanceMatrix.needsUpdate = true;
-      if (this.particleMesh.instanceColor) {
-        this.particleMesh.instanceColor.needsUpdate = true;
       }
     }
 

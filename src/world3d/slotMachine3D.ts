@@ -55,18 +55,6 @@ const sharedSlotKnobMat = new THREE.MeshStandardMaterial({
   roughness: 0.14,
   metalness: 0.3,
 });
-const sharedSlotCoinGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.014, 10);
-const sharedSlotGoldCoinMat = new THREE.MeshStandardMaterial({
-  color: 0xfbbf24,
-  roughness: 0.2,
-  metalness: 0.88,
-});
-const sharedSlotIceCoinMat = new THREE.MeshStandardMaterial({
-  color: 0x7dd3fc,
-  roughness: 0.18,
-  metalness: 0.72,
-});
-
 const REEL_RADIUS = 0.36;
 const SLICE_ANGLE = (Math.PI * 2) / REEL_STRIP_LENGTH;
 
@@ -204,13 +192,6 @@ interface ReelAnim {
   stopped: boolean;
 }
 
-interface TrayCoin {
-  mesh: THREE.Mesh;
-  vel: THREE.Vector3;
-  rotSpeed: THREE.Vector3;
-  life: number;
-}
-
 export class SlotMachine3D {
   public readonly group = new THREE.Group();
   public readonly leverHitTargets: THREE.Object3D[] = [];
@@ -221,8 +202,6 @@ export class SlotMachine3D {
   private readonly ledMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly topperBulbMat: THREE.MeshStandardMaterial;
   private readonly paylineFrameMat: THREE.MeshStandardMaterial;
-  private readonly coinGroup = new THREE.Group();
-  private readonly coins: TrayCoin[] = [];
 
   private leverAnimProgress = 1; // 1 = idle/rest
   private leverPulling = false;
@@ -420,7 +399,7 @@ export class SlotMachine3D {
     btnInst.instanceMatrix.needsUpdate = true;
     if (btnInst.instanceColor) btnInst.instanceColor.needsUpdate = true;
     freezeStaticObject(btnInst);
-    this.group.add(btnInst, this.coinGroup);
+    this.group.add(btnInst);
 
     // Articulated Physical 3D Side Lever (Right side)
     const leverHub = new THREE.Mesh(
@@ -503,33 +482,6 @@ export class SlotMachine3D {
   private spawnCoins(tier: WinTier): void {
     const count = tier === 'jackpot' ? 30 : tier === 'big' ? 16 : 8;
     this.audio.onCoinClatter?.(Math.min(12, Math.ceil(count * 0.6)));
-
-    for (let i = 0; i < count; i++) {
-      const mat = i % 3 === 0 ? sharedSlotIceCoinMat : sharedSlotGoldCoinMat;
-      const mesh = new THREE.Mesh(sharedSlotCoinGeo, mat);
-      mesh.position.set(
-        (Math.random() - 0.5) * 0.5,
-        0.72 + Math.random() * 0.14,
-        0.38
-      );
-      mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-      this.coinGroup.add(mesh);
-
-      this.coins.push({
-        mesh,
-        vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 1.1,
-          0.9 + Math.random() * 1.4,
-          0.45 + Math.random() * 0.65
-        ),
-        rotSpeed: new THREE.Vector3(
-          (Math.random() - 0.5) * 10,
-          (Math.random() - 0.5) * 10,
-          (Math.random() - 0.5) * 10
-        ),
-        life: 3.4 + Math.random() * 1.2,
-      });
-    }
   }
 
   public update(elapsed: number, dt: number): void {
@@ -654,32 +606,6 @@ export class SlotMachine3D {
         m.emissive.setHex(0x38bdf8);
         m.emissiveIntensity = 0.65 + breathe * 0.5;
       });
-    }
-
-    // 5. Physical bouncing coins in payout tray
-    for (let i = this.coins.length - 1; i >= 0; i--) {
-      const c = this.coins[i];
-      c.life -= dt;
-      c.vel.y -= 6.8 * dt;
-      c.mesh.position.addScaledVector(c.vel, dt);
-      c.mesh.rotation.x += c.rotSpeed.x * dt;
-      c.mesh.rotation.y += c.rotSpeed.y * dt;
-      c.mesh.rotation.z += c.rotSpeed.z * dt;
-
-      if (c.mesh.position.y < 0.62) {
-        c.mesh.position.y = 0.62;
-        c.vel.y = Math.abs(c.vel.y) * 0.38;
-        c.vel.x *= 0.72;
-        c.vel.z *= 0.72;
-        c.rotSpeed.multiplyScalar(0.65);
-      }
-      c.mesh.position.x = THREE.MathUtils.clamp(c.mesh.position.x, -0.4, 0.4);
-      c.mesh.position.z = THREE.MathUtils.clamp(c.mesh.position.z, 0.35, 0.52);
-
-      if (c.life <= 0) {
-        this.coinGroup.remove(c.mesh);
-        this.coins.splice(i, 1);
-      }
     }
   }
 }
