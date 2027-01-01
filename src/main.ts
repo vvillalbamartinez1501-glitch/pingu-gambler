@@ -4,8 +4,11 @@ import { BlackjackEngine } from './blackjack/blackjackEngine';
 import { BoxesEngine } from './boxes/boxesEngine';
 import { DiceEngine } from './dice/diceEngine';
 import { DolphinCrashEngine } from './dolphin/dolphinCrashEngine';
+import { EconomyManager } from './economy/economyManager';
 import { FishRunEngine } from './fishrun/fishRunEngine';
 import { MinesEngine } from './mines/minesEngine';
+import { LocalMultiplayerSimulator } from './multiplayer/localSimulator';
+import { getActivityLabel, worldModeToActivity } from './multiplayer/presence';
 import { PlinkoEngine } from './plinko/plinkoEngine';
 import { PokerEngine } from './poker/engine';
 import { PrecisionTargetEngine } from './precision/precisionTargetEngine';
@@ -19,6 +22,7 @@ import { DolphinCrashHud } from './ui/dolphinCrashHud';
 import { FishRunHud } from './ui/fishRunHud';
 import { GolfDartsHud } from './ui/golfDartsHud';
 import { MinesHud } from './ui/minesHud';
+import { MultiplayerHud } from './ui/multiplayerHud';
 import { PlinkoHud } from './ui/plinkoHud';
 import { PokerHud } from './ui/pokerHud';
 import { RouletteHud } from './ui/rouletteHud';
@@ -47,9 +51,10 @@ appRoot.innerHTML = `
 
       <div class="hud-actions">
         <div class="wins-pill" id="explore-chips-pill" title="Tus peces dorados">
-          <span>🐟</span>
+          <span id="explore-chips-icon">🐟</span>
           <span id="explore-chips-value">1.000</span>
         </div>
+        <button class="mp-room-pill-btn" id="explore-room-btn" type="button" title="Sala Multijugador (Competición / Bote Común)">🏆 Sala · Competición</button>
         <button class="quality-pill-btn" id="explore-quality-btn" title="Calidad gráfica (Auto se adapta a tu PC)" aria-label="Calidad gráfica">⚡ Auto</button>
         <button class="icon-btn" id="explore-mute-btn" title="Sonido" aria-label="Sonido">🔊</button>
       </div>
@@ -97,6 +102,7 @@ appRoot.innerHTML = `
   <div id="golfdarts-overlay" class="poker-overlay golfdarts-overlay" aria-hidden="true"></div>
   <div id="boxes-overlay" class="poker-overlay boxes-overlay" aria-hidden="true"></div>
   <div id="dolphin-overlay" class="poker-overlay dolphin-overlay" aria-hidden="true"></div>
+  <div id="multiplayer-hud-root" class="mp-hud-root"></div>
 `;
 
 const canvasRoot = document.getElementById('world-canvas-root')!;
@@ -118,12 +124,23 @@ const interactLabel = document.getElementById('zone-interact-label')!;
 const chairPrompt = document.getElementById('chair-interact-prompt') as HTMLButtonElement;
 const chairLabel = document.getElementById('chair-interact-label')!;
 const exploreQualityBtn = document.getElementById('explore-quality-btn') as HTMLButtonElement;
+const exploreRoomBtn = document.getElementById('explore-room-btn') as HTMLButtonElement;
 const exploreMuteBtn = document.getElementById('explore-mute-btn') as HTMLButtonElement;
+const exploreChipsPill = document.getElementById('explore-chips-pill')!;
+const exploreChipsIcon = document.getElementById('explore-chips-icon')!;
 const exploreChipsValue = document.getElementById('explore-chips-value')!;
+const multiplayerHudRoot = document.getElementById('multiplayer-hud-root')!;
 const touchJoystick = document.getElementById('touch-joystick')!;
 const joystickKnob = document.getElementById('joystick-knob')!;
 
 const sound = new SoundEngine();
+const economy = new EconomyManager({
+  mode: 'competitive',
+  localPlayerId: 'human',
+  localPlayerName: 'Tú',
+  localPreset: 'vip_player',
+  useStorage: true,
+});
 const pokerEngine = new PokerEngine(true);
 const slotsEngine = new SlotsEngine();
 const blackjackEngine = new BlackjackEngine();
@@ -138,6 +155,12 @@ const boxesEngine = new BoxesEngine();
 const dolphinCrashEngine = new DolphinCrashEngine();
 
 const syncExploreHud = () => {
+  const isShared = economy.getMode() === 'shared_pot';
+  exploreChipsIcon.textContent = isShared ? '🤝' : '🐟';
+  exploreChipsPill.title = isShared
+    ? 'Bote Común compartido de la sala'
+    : 'Tus peces dorados';
+  exploreChipsPill.classList.toggle('is-shared-pot', isShared);
   exploreChipsValue.textContent = pokerEngine.getHumanChips().toLocaleString('es-ES');
   exploreMuteBtn.textContent = sound.isMuted() ? '🔇' : '🔊';
 };
@@ -149,6 +172,7 @@ window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
 window.addEventListener('keydown', unlockAudioOnce, { once: true });
 
 let casinoWorld: CasinoWorld;
+let multiplayerSim: LocalMultiplayerSimulator | null = null;
 
 const refreshAllHuds = () => {
   syncExploreHud();
@@ -466,6 +490,7 @@ const hideAllGameOverlays = () => {
 };
 
 const handleModeChange = (mode: WorldMode) => {
+  economy.setPlayerActivity('human', worldModeToActivity(mode));
   if (mode === 'explore') {
     exploreHud.classList.add('is-visible');
     hideAllGameOverlays();
@@ -764,6 +789,26 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
       low: '🚀 Baja',
     };
     exploreQualityBtn.textContent = labels[preset] ?? '⚡ Auto';
+  },
+  onFrame: (dt) => {
+    multiplayerSim?.update(dt);
+  },
+});
+
+// Attach dual-mode EconomyManager to PokerEngine (routes all 12 games atomically)
+pokerEngine.attachEconomy(economy, () => {
+  const activity = worldModeToActivity(casinoWorld.getMode());
+  return getActivityLabel(activity);
+});
+
+multiplayerSim = new LocalMultiplayerSimulator(
+  economy,
+  casinoWorld.getRemotePlayersManager()
+);
+
+new MultiplayerHud(multiplayerHudRoot, exploreRoomBtn, economy, multiplayerSim, {
+  onEconomyChange: () => {
+    refreshAllHuds();
   },
 });
 
