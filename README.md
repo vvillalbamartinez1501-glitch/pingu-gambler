@@ -144,13 +144,28 @@
 - `Espacio` / `Enter` — **Apostar y Nadar** al instante en ventana de apuestas, o **Retirar (`Cash Out`)** en cualquier segundo mientras el delfín sigue nadando
 - `Esc` o botón `Levantarse` — Volver al salón (avisa si tienes una apuesta activa sin retirar)
 
+### Multijugador Online P2P (WebRTC · Zero Backend)
+- Pulsa **🏆 Sala · Competición** arriba a la derecha para abrir el panel de sala multijugador (100% compatible con GitHub Pages, sin servidor propio).
+- **Conexión rápida por código o enlace:**
+  1. El **Host** elige su nombre/preset Chibi Vinyl, el modo de economía (**Competición** o **Bote Común**) y pulsa **Crear Sala Online**.
+  2. Comparte el código (`ICE-XXXX`) o pulsa **Copiar enlace** (`?room=ICE-XXXX`).
+  3. Tus amigos abren el enlace o introducen el código y pulsan **Unirse**.
+- **Modos de economía:**
+  - **🏆 Competición (`competitive`):** cada jugador gestiona su propio saldo independiente mientras juega libremente en cualquier máquina o mesa, con **ranking en tiempo real**.
+  - **🤝 Bote Común (`shared_pot`):** todos los jugadores comparten un único saldo de sala validado de forma atómica por el **Host** (evitando dobles gastos o saldos negativos simultáneos), con historial reciente de movimientos (`Luis -50 (Ruleta)`, `Sofía +120 (Slots)`).
+- **Fallback manual sin servidor (Offer / Answer SDP):** Si el broker público de PeerJS no estuviera disponible, despliega **Fallback manual sin servidor**: el Host genera una oferta (`PG1:...`), el invitado la pega para generar su respuesta y el Host la aplica para abrir el túnel WebRTC directo.
+- **Limitaciones conocidas (NAT / TURN):** Al ser P2P gratuito usando únicamente servidores **STUN** públicos (sin relay TURN de pago), redes corporativas muy restrictivas o ciertos NAT simétricos estrictos (ej. algunas redes 4G/5G con CGNAT) pueden impedir el handshake directo; en la mayoría de redes domésticas/Wi-Fi funciona de forma directa.
+
 ---
 
 ## 📁 Arquitectura Modular
 
 ```text
 src/
-├── world3d/           # Three.js: Iceberg Lounge, PokerTable3D, SlotMachine3D, BlackjackTable3D, RouletteTable3D, PlinkoBoard3D, ScratchKiosk3D, ScratchCardCanvas, FishRunTank3D, PenguinChibiBuilder, PenguinModel, CardMesh, ChipStack3D
+├── world3d/           # Three.js: Iceberg Lounge, estaciones 3D, PenguinChibiBuilder, RemotePlayersManager
+├── net/               # Transporte WebRTC P2P (PeerJS + Fallback SDP manual, canales rápido/fiable, RTT)
+├── economy/           # Gestor de economía dual (Competición + Bote Común autoritativo) + tests
+├── multiplayer/       # PlayerPresence, OnlineMultiplayerController (Host/Cliente) y LocalMultiplayerSimulator
 ├── poker/             # Motor Texas Hold'em + tests
 ├── slots/             # Motor Glacial Slots + tests
 ├── blackjack/         # Motor Blackjack (6 barajas) + tests
@@ -163,7 +178,7 @@ src/
 ├── boxes/             # Motor Glacial Boxes (6/9/12 cajas selladas, trampas, multiplicador progresivo, Cash-Out) + tests
 ├── dolphin/           # Motor Dolphin Crash (curva exponencial en tiempo real, Auto Cash-Out, historial) + tests
 ├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los juegos)
-└── ui/                # HUDs minimalistas flotantes (PokerHud, SlotsHud, BlackjackHud, RouletteHud, PlinkoHud, ScratchHud, FishRunHud, MinesHud, GolfDartsHud, BoxesHud, DolphinCrashHud)
+└── ui/                # HUDs minimalistas flotantes (juegos + MultiplayerHud)
 ```
 
 ---
