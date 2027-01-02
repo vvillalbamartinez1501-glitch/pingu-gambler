@@ -307,7 +307,7 @@ export class SharedPokerHost {
     return targetIdx;
   }
 
-  public leaveHuman(playerId: string): boolean {
+  public leaveHuman(playerId: string, options?: { kicked?: boolean }): boolean {
     const idx = this.seats.findIndex((s) => s.seated && s.isHuman && s.id === playerId);
     if (idx === -1) return false;
 
@@ -316,13 +316,14 @@ export class SharedPokerHost {
     const wasInHand = isMidHand && !player.folded && !player.eliminated;
     const wasTurn = this.activePlayerIndex === idx;
     const leavingName = player.name;
+    const kicked = Boolean(options?.kicked);
 
     if (wasInHand) {
       // Auto-fold cleanly so pot contributions remain valid and hand never hangs
       player.folded = true;
       player.eliminated = true;
       player.hasActedThisRound = true;
-      player.lastAction = 'Se levantó';
+      player.lastAction = kicked ? 'Expulsado' : 'Se levantó';
       player.expression = 'folded';
     }
 
@@ -338,10 +339,27 @@ export class SharedPokerHost {
       }
     }
 
-    this.statusMessage = `${leavingName} abandonó la mesa`;
-    this.emit({ type: 'seat_change', playerId, detail: 'left' });
+    this.statusMessage = kicked
+      ? `${leavingName} fue expulsado de la mesa`
+      : `${leavingName} abandonó la mesa`;
+    this.emit({ type: 'seat_change', playerId, detail: kicked ? 'kicked' : 'left' });
 
     if (this.getHumanCount() === 0) {
+      // If a mid-hand table aborts with no humans left in Shared Pot mode, refund pending human contributions
+      if (isMidHand && this.economy.getMode() === 'shared_pot') {
+        const pendingRefund = this.seats.reduce(
+          (sum, s) => (s.id.startsWith('left-') && s.totalContribution > 0 ? sum + s.totalContribution : sum),
+          0
+        );
+        if (pendingRefund > 0) {
+          this.economy.reportCredit(
+            pendingRefund,
+            kicked ? 'Anulación Póker (expulsado)' : 'Anulación Póker',
+            this.economy.getLocalPlayerId()
+          );
+          this.onEconomyMutated?.();
+        }
+      }
       this.resetToIdle();
       return true;
     }

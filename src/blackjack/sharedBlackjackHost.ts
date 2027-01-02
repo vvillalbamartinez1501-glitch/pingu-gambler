@@ -216,19 +216,46 @@ export class SharedBlackjackHost {
     return targetIdx;
   }
 
-  public leaveHuman(playerId: string): boolean {
+  public leaveHuman(playerId: string, options?: { kicked?: boolean }): boolean {
     const idx = this.seats.findIndex((s) => s.isHuman && s.playerId === playerId);
     if (idx === -1) return false;
 
     const seat = this.seats[idx];
+    const leavingName = seat.name;
+    const kicked = Boolean(options?.kicked);
     const isMidHand = this.phase === 'player_turns' || this.phase === 'dealer_turn';
 
     if (isMidHand && seat.cards.length > 0) {
+      const wasTurn = this.phase === 'player_turns' && this.activeSeatIndex === idx;
+
+      if (kicked) {
+        // Policy on kick: in Shared Pot mode, cleanly refund the unresolved bet so the pot stays intact,
+        // free the seat immediately, and advance turns so the hand never stalls.
+        if (this.economy.getMode() === 'shared_pot' && seat.activeBet > 0) {
+          this.economy.reportCredit(
+            seat.activeBet,
+            'Apuesta anulada (expulsado)',
+            this.economy.getLocalPlayerId()
+          );
+          this.onEconomyMutated?.();
+        }
+        this.seats[idx] = createEmptyBjSeat(idx);
+        if (this.getHumanCount() === 0) {
+          this.resetToBetting();
+          return true;
+        }
+        this.statusMessage = `${leavingName} fue expulsado de la mesa`;
+        this.emit({ type: 'seat_changed' }, playerId);
+        if (wasTurn) {
+          this.advanceToNextHumanOrDealer();
+        }
+        return true;
+      }
+
       // Auto-stand cleanly so already-placed bet still resolves against dealer without hanging
       seat.pendingLeave = true;
       seat.acted = true;
-      this.statusMessage = `${seat.name} dejó la mesa (se planta automáticamente)`;
-      const wasTurn = this.phase === 'player_turns' && this.activeSeatIndex === idx;
+      this.statusMessage = `${leavingName} dejó la mesa (se planta automáticamente)`;
       this.emit({ type: 'seat_changed' }, playerId);
       if (wasTurn) {
         this.advanceToNextHumanOrDealer();
@@ -244,7 +271,9 @@ export class SharedBlackjackHost {
     if (this.fillWithBots) {
       this.populateBots();
     }
-    this.statusMessage = `${seat.name} se levantó de la mesa`;
+    this.statusMessage = kicked
+      ? `${leavingName} fue expulsado de la mesa`
+      : `${leavingName} se levantó de la mesa`;
     this.emit({ type: 'seat_changed' }, playerId);
     return true;
   }
@@ -637,7 +666,14 @@ export class SharedBlackjackHost {
 
       if (s.isHuman && s.playerId) {
         if (s.payout > 0) {
-          this.economy.reportCredit(s.payout, 'Blackjack', this.resolveEconomyId(s.playerId));
+          const creditRes = this.economy.reportCredit(
+            s.payout,
+            'Blackjack',
+            this.resolveEconomyId(s.playerId)
+          );
+          if (!creditRes.ok && this.economy.getMode() === 'shared_pot') {
+            this.economy.reportCredit(s.payout, 'Blackjack', this.economy.getLocalPlayerId());
+          }
           anyEconomyCredit = true;
         }
         const label =
