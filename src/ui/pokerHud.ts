@@ -1,6 +1,13 @@
 import { SoundEngine } from '../audio/soundEngine';
+import type { SharedPokerViewState } from '../multiplayer/sharedTableManager';
+import type {
+  SharedPokerAction,
+  SharedPokerSeatSnapshot,
+  SharedPokerSnapshot,
+  SharedTableSession,
+} from '../multiplayer/sharedTableSession';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
-import { GameState, Player } from '../poker/types';
+import { ActionConstraints, GameEvent, GameState, Player } from '../poker/types';
 import { SeatScreenAnchor } from '../world3d/pokerTable3D';
 import { NpcSeatInfo } from '../world3d/types';
 import {
@@ -37,6 +44,7 @@ export class PokerHud {
 
   private botTimer: number | null = null;
   private runoutTimer: number | null = null;
+  private countdownTimer: number | null = null;
   private raiseValue = 0;
   private showRulesModal = false;
   private showNpcModal = false;
@@ -44,6 +52,12 @@ export class PokerHud {
   private lastAnchors: SeatScreenAnchor[] = [];
   private readonly rivalTagEls = new Map<number, HTMLElement>();
   private readonly lastAnchorTransform = new Map<number, string>();
+  private sharedSession: SharedTableSession<
+    SharedPokerViewState,
+    SharedPokerAction,
+    GameEvent
+  > | null = null;
+  private sharedUnsubscribe: (() => void) | null = null;
 
   constructor(
     root: HTMLElement,
@@ -57,6 +71,7 @@ export class PokerHud {
     this.options = options;
 
     this.engine.subscribe((state, event) => {
+      if (this.isSharedMode()) return;
       if (this.active && event?.type === 'rebuy') {
         this.sound.playChipBet();
       }
@@ -70,9 +85,65 @@ export class PokerHud {
     this.render(this.engine.getState());
   }
 
+  public setSharedSession(
+    session: SharedTableSession<SharedPokerViewState, SharedPokerAction, GameEvent> | null
+  ): void {
+    this.sharedUnsubscribe?.();
+    this.sharedSession = session;
+    if (session) {
+      this.sharedUnsubscribe = session.subscribe((view, event) => {
+        if (!this.isSharedMode()) return;
+        if (this.active && event?.type === 'rebuy') {
+          this.sound.playChipBet();
+        }
+        if (view) {
+          this.renderShared(view);
+          this.updateCountdownTimer(view.snapshot.turnDeadlineAt);
+        } else if (this.active) {
+          this.render(this.engine.getState());
+        }
+      });
+    }
+  }
+
+  private isSharedMode(): boolean {
+    return Boolean(this.sharedSession && this.sharedSession.isActive());
+  }
+
+  private updateCountdownTimer(deadlineAt: number | null): void {
+    if (this.countdownTimer !== null) {
+      window.clearInterval(this.countdownTimer);
+      this.countdownTimer = null;
+    }
+    if (!this.active || deadlineAt === null) return;
+    this.countdownTimer = window.setInterval(() => {
+      if (!this.active || !this.isSharedMode()) {
+        if (this.countdownTimer !== null) {
+          window.clearInterval(this.countdownTimer);
+          this.countdownTimer = null;
+        }
+        return;
+      }
+      const el = this.root.querySelector<HTMLElement>('.shared-turn-countdown');
+      if (!el) return;
+      const secs = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000));
+      el.textContent = `${secs}s`;
+    }, 350);
+  }
+
   public setActive(isActive: boolean): void {
     this.active = isActive;
     if (isActive) {
+      if (this.isSharedMode() && this.sharedSession) {
+        this.clearTimers();
+        this.sharedSession.sitLocal();
+        const view = this.sharedSession.getSnapshot();
+        if (view) {
+          this.renderShared(view);
+          this.updateCountdownTimer(view.snapshot.turnDeadlineAt);
+        }
+        return;
+      }
       const state = this.engine.getState();
       if (state.street === 'idle' && this.engine.canStartNextHand()) {
         this.engine.startNewHand();
@@ -82,12 +153,23 @@ export class PokerHud {
       }
     } else {
       this.clearTimers();
+      this.updateCountdownTimer(null);
+      if (this.sharedSession) {
+        this.sharedSession.leaveLocal();
+      }
       this.showRulesModal = false;
       this.showNpcModal = false;
     }
   }
 
   public refresh(): void {
+    if (this.isSharedMode() && this.sharedSession) {
+      const view = this.sharedSession.getSnapshot();
+      if (view) {
+        this.renderShared(view);
+        return;
+      }
+    }
     this.render(this.engine.getState());
   }
 
@@ -133,10 +215,10 @@ export class PokerHud {
       if (e.key === 'Escape') {
         if (this.showNpcModal) {
           this.showNpcModal = false;
-          this.render(this.engine.getState());
+          this.refresh();
         } else if (this.showRulesModal) {
           this.showRulesModal = false;
-          this.render(this.engine.getState());
+          this.refresh();
         } else {
           this.options.onStandUp?.();
         }
@@ -144,6 +226,40 @@ export class PokerHud {
       }
 
       if (this.showRulesModal || this.showNpcModal) return;
+
+      if (this.isSharedMode() && this.sharedSession) {
+        const view = this.sharedSession.getSnapshot();
+        if (!view) return;
+        const snap = view.snapshot;
+        if (snap.street === 'showdown' || snap.street === 'idle') {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            this.sharedSession.submitAction({ type: 'start_hand' });
+          }
+          return;
+        }
+        const myId = this.sharedSession.getLocalPlayerId();
+        const active = snap.seats[snap.activePlayerIndex];
+        if (!active || active.id !== myId) return;
+        const constraints = this.computeSharedConstraints(snap, snap.activePlayerIndex);
+        if (!constraints) return;
+        const key = e.key.toLowerCase();
+        if (key === 'f') {
+          this.sound.unlock();
+          this.sharedSession.submitAction({ type: 'fold' });
+        } else if (key === 'c') {
+          this.sound.unlock();
+          if (constraints.canCheck) this.sharedSession.submitAction({ type: 'check' });
+          else if (constraints.canCall) this.sharedSession.submitAction({ type: 'call' });
+        } else if (key === 'r' && constraints.canRaise) {
+          this.sound.unlock();
+          this.sharedSession.submitAction({
+            type: 'raise',
+            amount: this.raiseValue || constraints.minRaiseTo,
+          });
+        }
+        return;
+      }
 
       const state = this.engine.getState();
       if (state.street === 'showdown') {
@@ -553,6 +669,361 @@ export class PokerHud {
     }
 
     this.bindDomEvents();
+  }
+
+  private computeSharedConstraints(
+    snap: SharedPokerSnapshot,
+    seatIndex: number
+  ): ActionConstraints | null {
+    if (seatIndex < 0 || snap.street === 'idle' || snap.street === 'showdown') return null;
+    const p = snap.seats[seatIndex];
+    if (!p || p.folded || p.allIn || p.eliminated) return null;
+    const callAmount = Math.max(0, snap.currentBet - p.currentBet);
+    const actualCall = Math.min(callAmount, p.chips);
+    const canCheck = callAmount === 0;
+    const canCall = callAmount > 0 && p.chips > 0;
+    const maxRaiseTo = p.currentBet + p.chips;
+    const desiredMin =
+      snap.currentBet === 0 ? snap.bigBlind : snap.currentBet + snap.minRaiseDelta;
+    const canRaise = p.chips > callAmount;
+    const minRaiseTo = Math.min(maxRaiseTo, desiredMin);
+    const potTotal = snap.seats.reduce((sum, s) => sum + s.totalContribution, 0);
+    return {
+      canCheck,
+      canCall,
+      callAmount: actualCall,
+      canRaise,
+      minRaiseTo,
+      maxRaiseTo,
+      potTotal,
+    };
+  }
+
+  private renderShared(view: SharedPokerViewState): void {
+    const snap = view.snapshot;
+    const myId = this.sharedSession?.getLocalPlayerId() ?? 'human';
+    const localSeatIdx = snap.seats.findIndex((s) => s.seated && s.isHuman && s.id === myId);
+    const shift = localSeatIdx >= 0 ? localSeatIdx : 0;
+    const n = snap.seats.length;
+    const mapIdx = (hostIdx: number) => (hostIdx < 0 ? -1 : (hostIdx - shift + n) % n);
+
+    const localSeat: SharedPokerSeatSnapshot | undefined =
+      localSeatIdx >= 0 ? snap.seats[localSeatIdx] : undefined;
+    const totalPot = snap.seats.reduce((sum, s) => sum + s.totalContribution, 0);
+    const isMuted = this.sound.isMuted();
+    const secsLeft =
+      snap.turnDeadlineAt !== null
+        ? Math.max(0, Math.ceil((snap.turnDeadlineAt - Date.now()) / 1000))
+        : null;
+
+    const rivalTagsHtml = snap.seats
+      .map((s, hostIdx) => {
+        const visualSeat = mapIdx(hostIdx);
+        if (visualSeat === 0 || !s.seated || s.eliminated) return '';
+        const isActive = snap.activePlayerIndex === hostIdx && snap.street !== 'showdown';
+        const isDealer = snap.dealerIndex === hostIdx;
+        const isWinner = snap.street === 'showdown' && s.wonAmount > 0;
+        const classes = [
+          'rival-tag',
+          isActive ? 'is-active' : '',
+          s.folded ? 'is-folded' : '',
+          isWinner ? 'is-winner' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const dealerDot = isDealer ? `<span class="tag-dealer" title="Dealer">D</span>` : '';
+        const winTag = isWinner ? `<span class="tag-win">+${s.wonAmount}</span>` : '';
+        const humanBadge = s.isHuman ? `<span class="tag-human-badge" title="Jugador humano">👤</span>` : '';
+        const actionText =
+          snap.street === 'showdown' && !s.folded && s.evaluatedHand
+            ? s.evaluatedHand.name
+            : s.lastAction;
+        const actionPill = actionText
+          ? `<div class="tag-action ${s.folded ? 'is-fold' : s.allIn ? 'is-allin' : ''}">${actionText}</div>`
+          : '';
+        return `
+          <div class="${classes}" data-seat="${visualSeat}">
+            <div class="tag-header">
+              ${humanBadge}
+              <span class="tag-name">${s.name}</span>
+              ${dealerDot}
+              ${winTag}
+            </div>
+            <div class="tag-chips">
+              ${FISH_CHIP_SVG}
+              <span>${s.chips.toLocaleString('es-ES')}</span>
+            </div>
+            ${actionPill}
+          </div>
+        `;
+      })
+      .join('');
+
+    const handEval = view.privatePayload?.evaluatedHand ?? localSeat?.evaluatedHand;
+    const handHint =
+      localSeat && !localSeat.folded && handEval
+        ? `<span class="self-hand-pill">${handEval.name}</span>`
+        : '';
+    const dealerSelf =
+      localSeatIdx >= 0 && snap.dealerIndex === localSeatIdx
+        ? `<span class="tag-dealer" title="Dealer">D</span>`
+        : '';
+
+    const selfSummary = `
+      <div class="self-summary-pill">
+        <span class="self-label">${localSeat?.name ?? 'Tú'}</span>
+        ${dealerSelf}
+        <span class="self-chips">${FISH_CHIP_SVG} ${(localSeat?.chips ?? 0).toLocaleString('es-ES')}</span>
+        ${handHint}
+      </div>
+    `;
+
+    let dockHtml = '';
+    const fundedCount = snap.seats.filter((s) => s.seated && s.chips > 0).length;
+
+    if (snap.street === 'idle' || snap.street === 'showdown') {
+      if (localSeat && localSeat.chips <= 0) {
+        dockHtml = `
+          ${selfSummary}
+          <div class="dock-inner dock-center">
+            <div class="dock-message">Te quedaste sin peces dorados</div>
+            <button class="btn btn-gold btn-lg" data-shared-poker="rebuy">
+              ${FISH_CHIP_SVG} Recargar +${STARTING_CHIPS.toLocaleString('es-ES')}
+            </button>
+          </div>
+        `;
+      } else if (fundedCount < 2) {
+        dockHtml = `
+          ${selfSummary}
+          <div class="dock-inner dock-center">
+            <div class="dock-waiting">
+              <span class="pulse-dot"></span>
+              <span>${snap.fillWithBots ? 'Esperando jugadores con fichas...' : 'Solo humanos: espera a que otro amigo se siente en la mesa'}</span>
+            </div>
+          </div>
+        `;
+      } else {
+        dockHtml = `
+          ${selfSummary}
+          <div class="dock-inner dock-center">
+            <div class="dock-message">${snap.statusMessage}</div>
+            <button class="btn btn-gold btn-lg" data-shared-poker="start-hand">
+              ${snap.street === 'showdown' ? 'Siguiente Mano' : 'Repartir Cartas'}
+            </button>
+          </div>
+        `;
+      }
+    } else {
+      const activeSeat = snap.seats[snap.activePlayerIndex];
+      const isMyTurn = Boolean(activeSeat && activeSeat.isHuman && activeSeat.id === myId);
+      const timerBadge =
+        secsLeft !== null ? `<span class="shared-turn-countdown">${secsLeft}s</span>` : '';
+
+      if (!isMyTurn) {
+        const waitText = snap.isRunout
+          ? 'All-In — Revelando cartas comunitarias...'
+          : activeSeat
+          ? `Turno de ${activeSeat.name}...`
+          : snap.statusMessage;
+        dockHtml = `
+          ${selfSummary}
+          <div class="dock-inner dock-center">
+            <div class="dock-waiting">
+              <span class="pulse-dot"></span>
+              <span>${waitText}</span>
+              ${timerBadge}
+            </div>
+          </div>
+        `;
+      } else {
+        const c = this.computeSharedConstraints(snap, snap.activePlayerIndex);
+        if (c) {
+          const currentRaise = Math.max(
+            c.minRaiseTo,
+            Math.min(c.maxRaiseTo, this.raiseValue || c.minRaiseTo)
+          );
+          this.raiseValue = currentRaise;
+          const halfPot = Math.max(
+            c.minRaiseTo,
+            Math.min(
+              c.maxRaiseTo,
+              Math.round((snap.currentBet + Math.max(snap.bigBlind, c.potTotal * 0.5)) / 5) * 5
+            )
+          );
+          const fullPot = Math.max(
+            c.minRaiseTo,
+            Math.min(
+              c.maxRaiseTo,
+              Math.round((snap.currentBet + Math.max(snap.bigBlind, c.potTotal)) / 5) * 5
+            )
+          );
+          const raiseVerb =
+            currentRaise >= c.maxRaiseTo
+              ? 'All-In'
+              : snap.currentBet === 0
+              ? 'Apostar'
+              : 'Subir a';
+          const raiseControls = c.canRaise
+            ? `
+              <div class="raise-cluster">
+                <div class="quick-bets">
+                  <button class="btn-chip-preset" data-shared-preset="${c.minRaiseTo}">Mín</button>
+                  <button class="btn-chip-preset" data-shared-preset="${halfPot}">½ Bote</button>
+                  <button class="btn-chip-preset" data-shared-preset="${fullPot}">Bote</button>
+                  <button class="btn-chip-preset" data-shared-preset="${c.maxRaiseTo}">All-In</button>
+                </div>
+                <div class="slider-row">
+                  <input type="range" class="raise-slider shared-raise-slider" min="${c.minRaiseTo}" max="${c.maxRaiseTo}" step="5" value="${currentRaise}" aria-label="Cantidad de apuesta" />
+                  <span class="raise-readout">${currentRaise}</span>
+                </div>
+              </div>
+              <button class="btn btn-gold" data-shared-poker="raise">
+                <span>${raiseVerb}</span>
+                <strong class="btn-raise-amount">${currentRaise}</strong>
+              </button>
+            `
+            : '';
+
+          dockHtml = `
+            ${selfSummary}
+            <div class="dock-inner dock-controls">
+              <span class="shared-your-turn-pill">¡Tu turno! ${timerBadge}</span>
+              <button class="btn btn-fold" data-shared-poker="fold" title="Atajo: F">Retirarse</button>
+              ${
+                c.canCheck
+                  ? `<button class="btn btn-call" data-shared-poker="check" title="Atajo: C">Pasar</button>`
+                  : `<button class="btn btn-call" data-shared-poker="call" title="Atajo: C">Igualar <strong>${c.callAmount}</strong></button>`
+              }
+              ${raiseControls}
+            </div>
+          `;
+        }
+      }
+    }
+
+    const botsToggleBtn = `
+      <button class="shared-bots-toggle ${snap.fillWithBots ? 'is-on' : 'is-off'}" data-shared-poker="toggle-bots" title="Alternar relleno de asientos vacíos con bots">
+        ${snap.fillWithBots ? '🤖 Bots: ON' : '👥 Solo Humanos'}
+      </button>
+    `;
+
+    this.root.innerHTML = `
+      <div class="fp-poker-hud">
+        <div class="rival-tags-layer">
+          ${rivalTagsHtml}
+        </div>
+
+        <header class="top-hud fp-top-hud">
+          <div class="fp-pot-cluster">
+            <div class="pot-banner">
+              ${FISH_CHIP_SVG}
+              <span class="pot-label">Bote</span>
+              <span class="pot-amount">${totalPot.toLocaleString('es-ES')}</span>
+            </div>
+            <div class="shared-table-badge">
+              <span>🌐 Mesa Compartida · ${snap.humanCount} ${snap.humanCount === 1 ? 'humano' : 'humanos'}</span>
+            </div>
+            <div class="table-status-pill">${snap.statusMessage}</div>
+          </div>
+
+          <div class="hud-actions">
+            ${botsToggleBtn}
+            <button class="standup-btn" data-shared-poker="stand-up" title="Levantarse de la mesa (Esc)">
+              <span>← Levantarse</span>
+              <kbd>Esc</kbd>
+            </button>
+            <button class="icon-btn" data-shared-poker="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+              ${isMuted ? '🔇' : '🔊'}
+            </button>
+            <button class="icon-btn" data-shared-poker="open-rules" title="Reglas" aria-label="Reglas">?</button>
+          </div>
+        </header>
+
+        <footer class="betting-dock fp-betting-dock">
+          ${dockHtml}
+        </footer>
+
+        ${this.renderRulesModal()}
+      </div>
+    `;
+
+    this.rivalTagEls.clear();
+    this.lastAnchorTransform.clear();
+    if (this.lastAnchors.length > 0) {
+      this.updateSeatAnchors(this.lastAnchors);
+    }
+
+    this.bindSharedDomEvents(snap);
+  }
+
+  private bindSharedDomEvents(snap: SharedPokerSnapshot): void {
+    this.root.querySelectorAll<HTMLElement>('[data-shared-poker]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.sound.unlock();
+        const act = el.dataset.sharedPoker;
+        if (!this.sharedSession) return;
+        switch (act) {
+          case 'start-hand':
+            this.sharedSession.submitAction({ type: 'start_hand' });
+            break;
+          case 'rebuy':
+            this.sharedSession.submitAction({ type: 'rebuy', amount: STARTING_CHIPS });
+            break;
+          case 'fold':
+            this.sharedSession.submitAction({ type: 'fold' });
+            break;
+          case 'check':
+            this.sharedSession.submitAction({ type: 'check' });
+            break;
+          case 'call':
+            this.sharedSession.submitAction({ type: 'call' });
+            break;
+          case 'raise':
+            this.sharedSession.submitAction({ type: 'raise', amount: this.raiseValue });
+            break;
+          case 'toggle-bots':
+            this.sharedSession.setFillWithBots(!snap.fillWithBots);
+            break;
+          case 'stand-up':
+            this.options.onStandUp?.();
+            break;
+          case 'toggle-mute':
+            this.sound.toggleMute();
+            this.options.onSoundToggle?.();
+            this.refresh();
+            break;
+          case 'open-rules':
+            this.showRulesModal = true;
+            this.refresh();
+            break;
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLElement>('[data-action="close-rules"]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if (el.classList.contains('modal-backdrop') && e.target !== el) return;
+        this.showRulesModal = false;
+        this.refresh();
+      });
+    });
+
+    const slider = this.root.querySelector<HTMLInputElement>('.shared-raise-slider');
+    const readout = this.root.querySelector<HTMLElement>('.raise-readout');
+    const raiseAmountLabel = this.root.querySelector<HTMLElement>('.btn-raise-amount');
+    const updateRaiseUi = (val: number) => {
+      this.raiseValue = val;
+      if (slider) slider.value = String(val);
+      if (readout) readout.textContent = String(val);
+      if (raiseAmountLabel) raiseAmountLabel.textContent = String(val);
+    };
+    slider?.addEventListener('input', () => updateRaiseUi(Number(slider.value)));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-shared-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sound.unlock();
+        updateRaiseUi(Number(btn.dataset.sharedPreset));
+      });
+    });
   }
 
   private bindDomEvents(): void {

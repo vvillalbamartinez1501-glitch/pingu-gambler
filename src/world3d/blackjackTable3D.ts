@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { BlackjackEvent, BlackjackState } from '../blackjack/blackjackEngine';
+import type { SharedBlackjackSnapshot } from '../multiplayer/sharedTableSession';
 import { CardMesh } from './cardMesh';
 import { ChipFlightManager, ChipStack3D } from './chipStack3D';
 import { freezeStaticObject, makeMatrix, StaticMeshBatcher } from './geometryUtils';
+import { ChibiPenguinPreset } from './penguinChibiBuilder';
 import { PenguinModel } from './penguinModel';
 
 const FELT_Y = 1.045;
@@ -90,6 +92,7 @@ export class BlackjackTable3D {
 
   private readonly croupier: PenguinModel;
   private readonly sideRivals: PenguinModel[] = [];
+  private readonly sidePresets: ChibiPenguinPreset[] = ['monocle', 'sunglasses'];
   private readonly sideStacks: ChipStack3D[] = [];
   private readonly sideChairLocalPositions: THREE.Vector3[] = [
     new THREE.Vector3(-1.92, 0, 0.92),
@@ -300,6 +303,127 @@ export class BlackjackTable3D {
       seatLabel: labels[idx] ?? `Silla ${idx + 1}`,
       worldPos: pos.clone().applyMatrix4(this.group.matrixWorld),
     }));
+  }
+
+  /**
+   * Swaps a side seat's Chibi Vinyl model when a remote human with a custom preset sits there.
+   */
+  public setSideSeatPreset(sideIdx: number, preset: ChibiPenguinPreset): void {
+    if (sideIdx < 0 || sideIdx >= this.sideRivals.length) return;
+    if (this.sidePresets[sideIdx] === preset) return;
+    const oldModel = this.sideRivals[sideIdx];
+    this.group.remove(oldModel.group);
+
+    const pos = this.sideChairLocalPositions[sideIdx];
+    const nextModel = new PenguinModel(preset, sideIdx === 0 ? 1.1 : 2.7, 0.94);
+    nextModel.group.position.set(pos.x, 0.44, pos.z);
+    nextModel.group.lookAt(0, 0.44, -1.2);
+    this.sideRivals[sideIdx] = nextModel;
+    this.sidePresets[sideIdx] = preset;
+    this.group.add(nextModel.group);
+  }
+
+  /**
+   * Synchronizes BlackjackTable3D with a Host-authoritative SharedBlackjackSnapshot.
+   * Maps the local player to the center VIP camera seat and the other 2 seats to the left/right chairs.
+   */
+  public syncSharedState(
+    snap: SharedBlackjackSnapshot,
+    localPlayerId: string,
+    event?: BlackjackEvent,
+    playAudio = true
+  ): void {
+    const localSeat =
+      snap.seats.find((s) => s.occupied && s.isHuman && s.playerId === localPlayerId) ??
+      snap.seats[1];
+    const otherSeats = snap.seats.filter((s) => s.seatIndex !== localSeat.seatIndex);
+
+    otherSeats.forEach((seat, sideIdx) => {
+      if (seat.occupied) {
+        this.setSideSeatPreset(sideIdx, seat.preset);
+      }
+    });
+
+    const mappedPhase =
+      snap.phase === 'player_turns'
+        ? snap.activeSeatIndex === localSeat.seatIndex
+          ? 'player_turn'
+          : 'player_turn'
+        : snap.phase;
+
+    const syntheticState: BlackjackState = {
+      handNumber: snap.handNumber,
+      phase: mappedPhase,
+      bet: localSeat.bet,
+      activeBet: localSeat.activeBet,
+      playerCards: localSeat.cards,
+      dealerCards: snap.dealerCards,
+      dealerHoleRevealed: snap.dealerHoleRevealed,
+      playerScore: localSeat.score,
+      dealerScore: snap.dealerScore,
+      dealerVisibleScore: snap.dealerVisibleScore,
+      outcome: localSeat.outcome,
+      payout: localSeat.payout,
+      statusMessage: snap.statusMessage,
+      canDouble: localSeat.canDouble,
+      shoeRemaining: snap.shoeRemaining,
+      npcSeats: otherSeats.map((s, idx) => ({
+        seatIndex: idx,
+        seatLabel: idx === 0 ? 'Silla Izq.' : 'Silla Der.',
+        name: s.name,
+        occupied: s.occupied,
+        cards: s.cards,
+        score: s.score,
+        outcome: s.outcome,
+        bet: s.activeBet || s.bet,
+      })),
+    };
+
+    this.syncState(syntheticState, localSeat.balance, event, playAudio);
+
+    // Live incremental card updates & turn gestures for side human seats during player_turns
+    otherSeats.forEach((seat, sideIdx) => {
+      if (!seat.occupied) return;
+      const existing = this.npcCardMeshes.get(sideIdx) ?? [];
+      const yaw = sideIdx === 0 ? 0.42 : -0.42;
+      if (seat.cards.length > existing.length) {
+        for (let ci = existing.length; ci < seat.cards.length; ci++) {
+          const cm = new CardMesh(seat.cards[ci], this.shoePos, new THREE.Euler(Math.PI, yaw, 0));
+          this.group.add(cm.mesh);
+          existing.push(cm);
+          cm.animateTo(
+            this.getNpcCardTarget(sideIdx, ci, seat.cards.length),
+            new THREE.Euler(0, yaw, 0),
+            {
+              duration: 0.36,
+              arcHeight: 0.2,
+              onStart: () => {
+                if (playAudio) this.audio.onCardSlide?.();
+              },
+            }
+          );
+        }
+        this.npcCardMeshes.set(sideIdx, existing);
+      }
+
+      const rival = this.sideRivals[sideIdx];
+      const stack = this.sideStacks[sideIdx];
+      if (stack) {
+        stack.setAmount(seat.balance);
+      }
+      if (rival && snap.phase === 'player_turns') {
+        if (snap.activeSeatIndex === seat.seatIndex) {
+          rival.triggerGesture('thinking');
+          this.croupier.setLookTarget(sideIdx === 0 ? -0.35 : 0.35, 0.08);
+        } else if (seat.outcome === 'bust') {
+          rival.triggerGesture('lose');
+        }
+      }
+    });
+
+    if (snap.phase === 'player_turns' && snap.activeSeatIndex === localSeat.seatIndex) {
+      this.croupier.setLookTarget(0, 0.05);
+    }
   }
 
   private clearNpcCards(seatIndex?: number): void {

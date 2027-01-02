@@ -27,6 +27,7 @@ interface RemotePenguinEntry {
   reactionState: 'win' | 'lose' | null;
   reactionTimer: number;
   reactionDuration: number;
+  hiddenForTable: boolean;
 }
 
 function normalizeAngleDelta(from: number, to: number): number {
@@ -225,6 +226,27 @@ export class RemotePlayersManager {
     this.entries.delete(id);
   }
 
+  /**
+   * Hides or restores a remote roaming penguin when they are seated at a shared 3D table
+   * (prevents duplicate penguin meshes on top of the table's seated Chibi Vinyl model).
+   */
+  public setPlayerHidden(id: string, hidden: boolean): void {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    entry.hiddenForTable = hidden;
+    entry.root.visible = !hidden;
+  }
+
+  public syncHiddenPlayers(hiddenIds: ReadonlySet<string>): void {
+    for (const [id, entry] of this.entries.entries()) {
+      const shouldHide = hiddenIds.has(id);
+      if (entry.hiddenForTable !== shouldHide) {
+        entry.hiddenForTable = shouldHide;
+        entry.root.visible = !shouldHide;
+      }
+    }
+  }
+
   public clear(): void {
     for (const id of Array.from(this.entries.keys())) {
       this.removePlayer(id);
@@ -322,6 +344,7 @@ export class RemotePlayersManager {
         presence.animState === 'win' || presence.animState === 'lose' ? presence.animState : null,
       reactionTimer: presence.animState === 'win' || presence.animState === 'lose' ? 1.6 : 0,
       reactionDuration: 1.6,
+      hiddenForTable: false,
     };
 
     this.entries.set(presence.id, entry);

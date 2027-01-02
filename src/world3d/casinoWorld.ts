@@ -12,6 +12,8 @@ import {
   PlinkoPeg,
   PlinkoPegHitEvent,
 } from '../plinko/plinkoEngine';
+import type { SharedPokerViewState } from '../multiplayer/sharedTableManager';
+import type { SharedBlackjackSnapshot } from '../multiplayer/sharedTableSession';
 import { GameEvent, GameState } from '../poker/types';
 import { PrecisionMode, ShotResult } from '../precision/precisionTargetEngine';
 import { PlacedBet, RouletteBetSpot, RouletteNpcSeat, RouletteSpinResult } from '../roulette/rouletteEngine';
@@ -362,12 +364,33 @@ export class CasinoWorld {
     this.lounge.pokerTable.syncState(state, event, this.mode === 'poker');
   }
 
+  public syncSharedPokerState(
+    view: SharedPokerViewState,
+    localPlayerId: string,
+    event?: GameEvent
+  ): void {
+    this.lounge.pokerTable.syncSharedState(view, localPlayerId, event, this.mode === 'poker');
+  }
+
   public syncBlackjackState(
     state: BlackjackState,
     humanChips: number,
     event?: BlackjackEvent
   ): void {
     this.lounge.blackjackTable.syncState(state, humanChips, event, this.mode === 'blackjack');
+  }
+
+  public syncSharedBlackjackState(
+    snapshot: SharedBlackjackSnapshot,
+    localPlayerId: string,
+    event?: BlackjackEvent
+  ): void {
+    this.lounge.blackjackTable.syncSharedState(
+      snapshot,
+      localPlayerId,
+      event,
+      this.mode === 'blackjack'
+    );
   }
 
   public syncRouletteBets(bets: PlacedBet[]): void {

@@ -10,7 +10,9 @@ import { MinesEngine } from './mines/minesEngine';
 import { LocalMultiplayerSimulator } from './multiplayer/localSimulator';
 import { OnlineMultiplayerController } from './multiplayer/onlineController';
 import { getActivityLabel, worldModeToActivity } from './multiplayer/presence';
+import { SharedTableManager } from './multiplayer/sharedTableManager';
 import { PlinkoEngine } from './plinko/plinkoEngine';
+import { PolarTowerEngine } from './polartower/polarTowerEngine';
 import { PokerEngine } from './poker/engine';
 import { PrecisionTargetEngine } from './precision/precisionTargetEngine';
 import { RouletteEngine } from './roulette/rouletteEngine';
@@ -25,6 +27,7 @@ import { GolfDartsHud } from './ui/golfDartsHud';
 import { MinesHud } from './ui/minesHud';
 import { MultiplayerHud } from './ui/multiplayerHud';
 import { PlinkoHud } from './ui/plinkoHud';
+import { PolarTowerHud } from './ui/polarTowerHud';
 import { PokerHud } from './ui/pokerHud';
 import { RouletteHud } from './ui/rouletteHud';
 import { ScratchHud } from './ui/scratchHud';
@@ -86,7 +89,7 @@ appRoot.innerHTML = `
         <span class="hint-sep">·</span>
         <span><kbd>F</kbd> Echar / Llamar NPCs</span>
         <span class="hint-sep">·</span>
-        <span>Póker · Slots · Blackjack · Ruleta · Plinko · Rasca · Fish Run · Dice · Mines · Golf &amp; Darts · Cajas · Dolphin Crash</span>
+        <span>Póker · Slots · Blackjack · Ruleta · Plinko · Rasca · Fish Run · Dice · Mines · Golf &amp; Darts · Cajas · Dolphin Crash · Torre Oso Polar</span>
       </div>
     </div>
   </div>
@@ -103,6 +106,7 @@ appRoot.innerHTML = `
   <div id="golfdarts-overlay" class="poker-overlay golfdarts-overlay" aria-hidden="true"></div>
   <div id="boxes-overlay" class="poker-overlay boxes-overlay" aria-hidden="true"></div>
   <div id="dolphin-overlay" class="poker-overlay dolphin-overlay" aria-hidden="true"></div>
+  <div id="polartower-overlay" class="poker-overlay polartower-overlay" aria-hidden="true"></div>
   <div id="multiplayer-hud-root" class="mp-hud-root"></div>
 `;
 
@@ -120,6 +124,7 @@ const minesOverlay = document.getElementById('mines-overlay')!;
 const golfDartsOverlay = document.getElementById('golfdarts-overlay')!;
 const boxesOverlay = document.getElementById('boxes-overlay')!;
 const dolphinOverlay = document.getElementById('dolphin-overlay')!;
+const polarTowerOverlay = document.getElementById('polartower-overlay')!;
 const interactPrompt = document.getElementById('zone-interact-prompt') as HTMLButtonElement;
 const interactLabel = document.getElementById('zone-interact-label')!;
 const chairPrompt = document.getElementById('chair-interact-prompt') as HTMLButtonElement;
@@ -154,6 +159,7 @@ const minesEngine = new MinesEngine();
 const precisionEngine = new PrecisionTargetEngine();
 const boxesEngine = new BoxesEngine();
 const dolphinCrashEngine = new DolphinCrashEngine();
+const polarTowerEngine = new PolarTowerEngine();
 
 const syncExploreHud = () => {
   const isShared = economy.getMode() === 'shared_pot';
@@ -175,6 +181,7 @@ window.addEventListener('keydown', unlockAudioOnce, { once: true });
 let casinoWorld: CasinoWorld;
 let multiplayerSim: LocalMultiplayerSimulator | null = null;
 let onlineController: OnlineMultiplayerController | null = null;
+let sharedTableManager: SharedTableManager | null = null;
 
 const refreshAllHuds = () => {
   syncExploreHud();
@@ -190,6 +197,7 @@ const refreshAllHuds = () => {
   golfDartsHud.refresh();
   boxesHud.refresh();
   dolphinCrashHud.refresh();
+  polarTowerHud.refresh();
 };
 
 const pokerHud = new PokerHud(pokerOverlay, pokerEngine, sound, {
@@ -232,6 +240,9 @@ const blackjackHud = new BlackjackHud(
     onSoundToggle: refreshAllHuds,
     onStateSync: (state, chips, event) => {
       casinoWorld?.syncBlackjackState(state, chips, event);
+    },
+    onSharedStateSync: (snapshot, localPlayerId, event) => {
+      casinoWorld?.syncSharedBlackjackState(snapshot, localPlayerId, event);
     },
   }
 );
@@ -459,6 +470,33 @@ const dolphinCrashHud = new DolphinCrashHud(
   }
 );
 
+const polarTowerHud = new PolarTowerHud(
+  polarTowerOverlay,
+  polarTowerEngine,
+  pokerEngine,
+  sound,
+  {
+    onStandUp: () => {
+      casinoWorld.standUpToExplore();
+    },
+    onSoundToggle: refreshAllHuds,
+    onSyncTower3D: (state, event) => {
+      casinoWorld?.syncPolarTowerState(state, event);
+    },
+    getNpcSeats: (): NpcSeatInfo[] =>
+      (casinoWorld?.getPolarTowerNpcSeats() ?? []).map((s) => ({
+        game: 'polartower',
+        seatIndex: s.seatIndex,
+        seatLabel: s.seatLabel,
+        npcName: s.npcName,
+        occupied: s.occupied,
+        extraInfo: 'Anima tu ascenso en La Torre del Oso Polar',
+      })),
+    onSetNpcOccupied: (seatIndex, occupied) =>
+      casinoWorld?.setPolarTowerNpcOccupied(seatIndex, occupied) ?? false,
+  }
+);
+
 const hideAllGameOverlays = () => {
   for (const ov of [
     pokerOverlay,
@@ -473,6 +511,7 @@ const hideAllGameOverlays = () => {
     golfDartsOverlay,
     boxesOverlay,
     dolphinOverlay,
+    polarTowerOverlay,
   ]) {
     ov.classList.remove('is-visible');
     ov.setAttribute('aria-hidden', 'true');
@@ -489,6 +528,7 @@ const hideAllGameOverlays = () => {
   golfDartsHud.setActive(false);
   boxesHud.setActive(false);
   dolphinCrashHud.setActive(false);
+  polarTowerHud.setActive(false);
 };
 
 const handleModeChange = (mode: WorldMode) => {
@@ -510,6 +550,7 @@ const handleModeChange = (mode: WorldMode) => {
     mode === 'transition_to_golfdarts' ||
     mode === 'transition_to_boxes' ||
     mode === 'transition_to_dolphin' ||
+    mode === 'transition_to_polartower' ||
     mode === 'transition_to_explore'
   ) {
     exploreHud.classList.remove('is-visible');
@@ -522,7 +563,14 @@ const handleModeChange = (mode: WorldMode) => {
     pokerOverlay.classList.add('is-visible');
     pokerOverlay.setAttribute('aria-hidden', 'false');
     pokerHud.setActive(true);
-    casinoWorld.syncPokerState(pokerEngine.getState());
+    if (sharedTableManager?.poker.isActive()) {
+      const view = sharedTableManager.poker.getSnapshot();
+      if (view) {
+        casinoWorld.syncSharedPokerState(view, sharedTableManager.poker.getLocalPlayerId());
+      }
+    } else {
+      casinoWorld.syncPokerState(pokerEngine.getState());
+    }
   } else if (mode === 'slots') {
     exploreHud.classList.remove('is-visible');
     hideAllGameOverlays();
@@ -589,6 +637,12 @@ const handleModeChange = (mode: WorldMode) => {
     dolphinOverlay.classList.add('is-visible');
     dolphinOverlay.setAttribute('aria-hidden', 'false');
     dolphinCrashHud.setActive(true);
+  } else if (mode === 'polartower') {
+    exploreHud.classList.remove('is-visible');
+    hideAllGameOverlays();
+    polarTowerOverlay.classList.add('is-visible');
+    polarTowerOverlay.setAttribute('aria-hidden', 'false');
+    polarTowerHud.setActive(true);
   }
 };
 
@@ -628,6 +682,9 @@ const handleProximityChange = (zone: InteractZone) => {
     interactPrompt.hidden = false;
   } else if (zone === 'dolphin') {
     interactLabel.textContent = 'Jugar a Dolphin Crash';
+    interactPrompt.hidden = false;
+  } else if (zone === 'polartower') {
+    interactLabel.textContent = 'Jugar a La Torre del Oso Polar';
     interactPrompt.hidden = false;
   } else {
     interactPrompt.hidden = true;
@@ -692,6 +749,10 @@ const resolveChairState = (
     const s = casinoWorld?.getDolphinNpcSeats()[seatIndex];
     return s ? { npcName: s.npcName, occupied: s.occupied } : null;
   }
+  if (game === 'polartower') {
+    const s = casinoWorld?.getPolarTowerNpcSeats()[seatIndex];
+    return s ? { npcName: s.npcName, occupied: s.occupied } : null;
+  }
   return null;
 };
 
@@ -730,6 +791,9 @@ const handleChairAction = (chair: WorldChairTarget) => {
   } else if (chair.game === 'dolphin') {
     changed = casinoWorld.setDolphinNpcOccupied(chair.seatIndex, nextOccupied);
     if (changed) dolphinCrashHud.refresh();
+  } else if (chair.game === 'polartower') {
+    changed = casinoWorld.setPolarTowerNpcOccupied(chair.seatIndex, nextOccupied);
+    if (changed) polarTowerHud.refresh();
   }
 
   if (changed) {
@@ -783,6 +847,9 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
   onBoxesBoxClick: (boxIndex) => {
     boxesHud.handleBoxClick(boxIndex);
   },
+  onPolarTowerTileClick: (floor, col) => {
+    polarTowerHud.handleTileClick(floor, col);
+  },
   onQualityChange: (preset, tier) => {
     const labels: Record<string, string> = {
       auto: `⚡ Auto (${tier === 'high' ? 'Alta' : tier === 'medium' ? 'Media' : 'Baja'})`,
@@ -817,6 +884,20 @@ onlineController = new OnlineMultiplayerController(
   multiplayerSim
 );
 
+sharedTableManager = new SharedTableManager(
+  economy,
+  onlineController,
+  casinoWorld.getRemotePlayersManager()
+);
+
+pokerHud.setSharedSession(sharedTableManager.poker);
+blackjackHud.setSharedSession(sharedTableManager.blackjack);
+
+sharedTableManager.poker.subscribe((view, event) => {
+  if (!view || !sharedTableManager?.poker.isActive()) return;
+  casinoWorld.syncSharedPokerState(view, sharedTableManager.poker.getLocalPlayerId(), event);
+});
+
 new MultiplayerHud(multiplayerHudRoot, exploreRoomBtn, economy, multiplayerSim, onlineController, {
   onEconomyChange: () => {
     refreshAllHuds();
@@ -833,7 +914,9 @@ syncPlinkoLayout3D();
 // Decoupled subscription: sync shared bankroll & 3D poker table
 pokerEngine.subscribe((state, event) => {
   syncExploreHud();
-  casinoWorld.syncPokerState(state, event);
+  if (!sharedTableManager?.poker.isActive()) {
+    casinoWorld.syncPokerState(state, event);
+  }
 });
 
 interactPrompt.addEventListener('click', () => {

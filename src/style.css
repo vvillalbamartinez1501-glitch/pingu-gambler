@@ -802,6 +802,7 @@ body.is-touch-device .controls-hint-pill {
 .rl-chip-btn.chip-v1 { background: #e2e8f0; color: #0f172a; border-color: #334155; }
 .rl-chip-btn.chip-v5 { background: #e11d48; color: #ffffff; }
 .rl-chip-btn.chip-v25 { background: #0284c7; color: #ffffff; }
+.rl-chip-btn.chip-v50 { background: #c026d3; color: #ffffff; border-color: #fae8ff; }
 .rl-chip-btn.chip-v100 { background: #d97706; color: #09131f; border-color: #fffbeb; }
 
 .rl-chip-btn.is-selected {
@@ -5341,4 +5342,158 @@ body.perf-reduced-blur .dolphin-controls-card {
 .mp-live-dot,
 .aurora-glow {
   animation: none !important;
+}
+
+
+/* ============================================================================
+   Fase 19: Shared Multiplayer Tables (Poker & Blackjack) HUD Badges & Timers
+   ============================================================================ */
+
+.shared-table-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #bae6fd;
+  background: rgba(14, 116, 144, 0.36);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  white-space: nowrap;
+}
+
+.shared-bots-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid rgba(148, 197, 232, 0.4);
+  background: rgba(9, 28, 46, 0.86);
+  color: #e2e8f0;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.shared-bots-toggle:hover {
+  transform: translateY(-1px);
+  border-color: rgba(245, 184, 65, 0.75);
+}
+
+.shared-bots-toggle.is-on {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #7dd3fc;
+}
+
+.shared-bots-toggle.is-off {
+  border-color: rgba(245, 184, 65, 0.75);
+  color: #fde68a;
+  background: rgba(66, 42, 10, 0.72);
+}
+
+.shared-turn-countdown {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #09131f;
+  background: #fbbf24;
+}
+
+.shared-your-turn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #fef08a;
+  background: rgba(245, 184, 65, 0.2);
+  border: 1px solid rgba(245, 184, 65, 0.65);
+  white-space: nowrap;
+}
+
+.tag-human-badge {
+  font-size: 0.76rem;
+  margin-right: 2px;
+}
+
+.shared-bj-seats-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.shared-bj-seat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: #e2e8f0;
+  background: rgba(8, 22, 38, 0.78);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+}
+
+.shared-bj-seat-pill.is-me {
+  border-color: rgba(245, 184, 65, 0.65);
+}
+
+.shared-bj-seat-pill.is-active {
+  background: rgba(14, 116, 144, 0.45);
+  border-color: #38bdf8;
+  color: #f0f9ff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+}
+
+/* ===== Polar Bear Tower 3D HUD ===== */
+.pt-diff-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pt-diff-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+}
+
+.pt-diff-btn small {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.pt-quick-cols {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pt-col-btn {
+  padding: 6px 11px;
+  font-weight: 700;
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+
+.pt-col-btn:hover {
+  background: rgba(14, 165, 233, 0.35);
+  border-color: #7dd3fc;
 }

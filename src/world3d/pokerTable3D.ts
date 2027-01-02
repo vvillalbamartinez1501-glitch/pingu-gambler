@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { GameEvent, GameState, PenguinAccessory, Street } from '../poker/types';
+import type { SharedPokerViewState } from '../multiplayer/sharedTableManager';
+import { Card, GameEvent, GameState, PenguinAccessory, Player, Street } from '../poker/types';
 import { CardMesh } from './cardMesh';
 import { ChipFlightManager, ChipStack3D } from './chipStack3D';
+import { ChibiPenguinPreset } from './penguinChibiBuilder';
 import { PenguinModel } from './penguinModel';
 
 const FELT_Y = 1.045;
@@ -71,12 +73,14 @@ export class PokerTable3D {
   private readonly audio: PokerTable3DAudioHooks;
   private readonly seats: Seat3DLayout[];
   private readonly botModels = new Map<number, PenguinModel>();
+  private readonly seatPresets = new Map<number, ChibiPenguinPreset>();
   private readonly seatChipStacks = new Map<number, ChipStack3D>();
   private readonly seatBetStacks = new Map<number, ChipStack3D>();
   private readonly centerPotStack: ChipStack3D;
   private readonly chipFlights = new ChipFlightManager();
   private readonly dealerPuck: THREE.Mesh;
   private readonly dealerPuckTarget = new THREE.Vector3(0.75, FELT_Y + 0.015, 1.05);
+  private readonly activeTurnRing: THREE.Mesh;
 
   private readonly holeCardMeshes = new Map<string, CardMesh>();
   private readonly communityCardMeshes: CardMesh[] = [];
@@ -215,6 +219,21 @@ export class PokerTable3D {
     this.dealerPuck.position.copy(this.dealerPuckTarget);
     this.dealerPuck.castShadow = true;
     this.group.add(this.dealerPuck);
+
+    // Subtle 3D golden turn indicator ring highlighting the active seat's betting spot
+    this.activeTurnRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.16, 0.21, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.activeTurnRing.rotation.x = -Math.PI / 2;
+    this.activeTurnRing.position.set(0, FELT_Y + 0.008, 0);
+    this.activeTurnRing.visible = false;
+    this.group.add(this.activeTurnRing);
   }
 
   private buildTableGeometry(): void {
@@ -363,8 +382,155 @@ export class PokerTable3D {
       model.group.position.set(seat.chairPos.x, 0.46, seat.chairPos.z);
       model.group.lookAt(0, 0.46, 0.2);
       this.botModels.set(seat.seatIndex, model);
+      this.seatPresets.set(seat.seatIndex, seat.accessory);
       this.group.add(model.group);
     }
+  }
+
+  /**
+   * Swaps a seat's Chibi Vinyl penguin model if a human/bot with a different preset sits there.
+   */
+  public setSeatPreset(seatIndex: number, preset: ChibiPenguinPreset): void {
+    if (seatIndex <= 0 || seatIndex >= this.seats.length) return;
+    if (this.seatPresets.get(seatIndex) === preset) return;
+    const oldModel = this.botModels.get(seatIndex);
+    if (oldModel) {
+      this.group.remove(oldModel.group);
+    }
+    const seat = this.seats[seatIndex];
+    const phases = [0, 0.2, 1.5, 2.8, 4.1];
+    const nextModel = new PenguinModel(preset, phases[seatIndex] ?? 0.5, 0.96);
+    nextModel.group.position.set(seat.chairPos.x, 0.46, seat.chairPos.z);
+    nextModel.group.lookAt(0, 0.46, 0.2);
+    this.botModels.set(seatIndex, nextModel);
+    this.seatPresets.set(seatIndex, preset);
+    this.group.add(nextModel.group);
+  }
+
+  /**
+   * Synchronizes the 3D poker table with a Host-authoritative SharedPokerViewState,
+   * rotating seats so `localPlayerId` always sits in front of the first-person camera (seat 0).
+   */
+  public syncSharedState(
+    view: SharedPokerViewState,
+    localPlayerId: string,
+    event?: GameEvent,
+    playAudio = true
+  ): void {
+    const snap = view.snapshot;
+    const localSeatIdx = snap.seats.findIndex(
+      (s) => s.seated && s.isHuman && s.id === localPlayerId
+    );
+    const shift = localSeatIdx >= 0 ? localSeatIdx : 0;
+    const n = snap.seats.length;
+
+    const mapIndex = (hostIdx: number): number => {
+      if (hostIdx < 0) return -1;
+      return (hostIdx - shift + n) % n;
+    };
+
+    const dummyCard = (seatIdx: number, r: number): Card => ({
+      suit: 'spades',
+      rank: 2,
+      id: `hidden-${snap.handNumber}-${seatIdx}-${r}`,
+    });
+
+    const rotatedPlayers: Player[] = new Array(n);
+    for (let hostIdx = 0; hostIdx < n; hostIdx++) {
+      const s = snap.seats[hostIdx];
+      const visualIdx = mapIndex(hostIdx);
+      const isLocalSeat = visualIdx === 0;
+
+      if (!isLocalSeat && s.seated) {
+        this.setSeatPreset(visualIdx, s.preset);
+      }
+
+      let holeCards: Card[] = [];
+      if (isLocalSeat && view.privatePayload?.holeCards?.length) {
+        holeCards = view.privatePayload.holeCards;
+      } else if (s.holeCards.length > 0) {
+        holeCards = s.holeCards;
+      } else if (s.hasHiddenCards) {
+        holeCards = [dummyCard(visualIdx, 0), dummyCard(visualIdx, 1)];
+      }
+
+      rotatedPlayers[visualIdx] = {
+        id: isLocalSeat ? 'human' : s.id,
+        name: s.name,
+        title: s.title,
+        isHuman: isLocalSeat,
+        seatIndex: visualIdx,
+        accessory: s.accessory,
+        accentColor: s.accentColor,
+        chips: s.chips,
+        holeCards,
+        currentBet: s.currentBet,
+        totalContribution: s.totalContribution,
+        folded: s.folded,
+        allIn: s.allIn,
+        eliminated: s.eliminated,
+        seated: s.seated,
+        hasActedThisRound: s.hasActedThisRound,
+        lastAction: s.lastAction,
+        expression: s.expression,
+        wonAmount: s.wonAmount,
+        evaluatedHand: isLocalSeat ? view.privatePayload?.evaluatedHand ?? s.evaluatedHand : s.evaluatedHand,
+      };
+    }
+
+    const mappedEvent: GameEvent | undefined = event
+      ? {
+          ...event,
+          playerId: event.playerId === localPlayerId ? 'human' : event.playerId,
+        }
+      : undefined;
+
+    const syntheticState: GameState = {
+      handNumber: snap.handNumber,
+      street: snap.street,
+      smallBlind: snap.smallBlind,
+      bigBlind: snap.bigBlind,
+      dealerIndex: mapIndex(snap.dealerIndex),
+      smallBlindIndex: mapIndex(snap.smallBlindIndex),
+      bigBlindIndex: mapIndex(snap.bigBlindIndex),
+      activePlayerIndex: mapIndex(snap.activePlayerIndex),
+      currentBet: snap.currentBet,
+      minRaiseDelta: snap.minRaiseDelta,
+      communityCards: snap.communityCards,
+      players: rotatedPlayers,
+      pots: snap.pots,
+      winners: snap.winners.map((w) => ({
+        ...w,
+        playerId: w.playerId === localPlayerId ? 'human' : w.playerId,
+      })),
+      winningCardIds: snap.winningCardIds,
+      statusMessage: snap.statusMessage,
+      handsWonByHuman: 0,
+      isRunout: snap.isRunout,
+    };
+
+    // If showdown revealed real cards that were previously redacted placeholders, replace those meshes
+    if (snap.street === 'showdown' && this.lastShowdownHand !== snap.handNumber) {
+      for (const p of rotatedPlayers) {
+        if (p.isHuman || p.folded || p.eliminated || p.holeCards.length < 2) continue;
+        for (let r = 0; r < 2; r++) {
+          const key = `${p.id}-${r}`;
+          const existing = this.holeCardMeshes.get(key);
+          const realCard = p.holeCards[r];
+          if (existing && existing.card.id !== realCard.id) {
+            const pos = existing.mesh.position.clone();
+            const rot = existing.mesh.rotation.clone();
+            this.group.remove(existing.mesh);
+            existing.dispose();
+            const revealed = new CardMesh(realCard, pos, rot, { scale: BOT_CARD_SCALE });
+            this.group.add(revealed.mesh);
+            this.holeCardMeshes.set(key, revealed);
+          }
+        }
+      }
+    }
+
+    this.syncState(syntheticState, mappedEvent, playAudio);
   }
 
   public getBotColliders(): Array<{ kind: 'circle'; x: number; z: number; radius: number }> {
@@ -426,10 +592,21 @@ export class PokerTable3D {
    * Synchronizes 3D table cards, chips, dealer puck, and penguin gestures with PokerEngine state.
    */
   public syncState(state: GameState, event?: GameEvent, playAudio = true): void {
-    // 1. Update dealer puck target
+    // 1. Update dealer puck target & active turn ring
     const dealerSeat = this.seats[state.dealerIndex];
     if (dealerSeat) {
       this.dealerPuckTarget.copy(dealerSeat.dealerPuckPos);
+    }
+
+    const activeSeat =
+      state.street !== 'idle' && state.street !== 'showdown'
+        ? this.seats[state.activePlayerIndex]
+        : undefined;
+    if (activeSeat) {
+      this.activeTurnRing.visible = true;
+      this.activeTurnRing.position.set(activeSeat.betPos.x, FELT_Y + 0.008, activeSeat.betPos.z);
+    } else {
+      this.activeTurnRing.visible = false;
     }
 
     // 2. Detect street transition -> sweep previous street's per-player bets into the center pot
@@ -731,5 +908,10 @@ export class PokerTable3D {
 
     // Smoothly slide dealer puck to current dealer seat
     this.dealerPuck.position.lerp(this.dealerPuckTarget, Math.min(1, dt * 8));
+
+    if (this.activeTurnRing.visible) {
+      const pulse = 1 + Math.sin(elapsed * 5.2) * 0.09;
+      this.activeTurnRing.scale.set(pulse, pulse, 1);
+    }
   }
 }
