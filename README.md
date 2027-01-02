@@ -78,6 +78,18 @@
   - **`Cash Out` instantáneo y `Auto Cash-Out`:** Pulsa `Espacio` o `Retirar` en cualquier momento (o configura un objetivo automático como `2.00x`) para cobrar `Math.floor(apuesta × multiplicadorActual)` al saldo global; el delfín sigue nadando hasta su *crash* real para que veas hasta dónde habría llegado.
   - **Momento Crash:** Al alcanzarse el punto de *crash*, el delfín realiza una inmersión brusca con *splash* 3D, el multiplicador se congela en rojo (`CRASHED @ X.XXx`) y se registra en la tira minimalista de **historial reciente** coloreada por rango.
 
+### 12. La Torre del Oso Polar 3D ("Polar Bear Tower") — Zona Norte-Noreste
+- **Torre monumental de hielo 3D** de **9 pisos** con **4 casillas biseladas por piso**, insignias flotantes de nivel/multiplicador, pingüino escalador **Chibi Vinyl**, pingüino anfitrión + 2 espectadores con reacciones y un **oso polar 3D estilizado** vigilando desde la cima.
+- **Niveles de dificultad (siempre 4 casillas por piso):**
+  - **❄ Tranquilo:** 3 casillas seguras / 1 trampa por piso (multiplicadores suaves).
+  - **⚖ Normal:** 2 casillas seguras / 2 trampas por piso (riesgo y beneficio equilibrados).
+  - **🔥 Extremo:** 1 casilla segura / 3 trampas por piso (multiplicadores muy altos).
+- **Mecánica de ascenso (`polarTowerEngine.ts`):**
+  - Al pulsar `Iniciar ascenso`, se descuenta la apuesta (compatible con **Competición** y **Bote Común**) y se genera de forma imparcial el mapa de trampas de los 9 pisos.
+  - **Casilla segura:** La losa se ilumina en verde/dorado, el pingüino escalador salta al piso, la cámara asciende suavemente siguiendo el nivel y el multiplicador crece progresivamente (con *house edge* del 1.5%).
+  - **Casilla trampa:** La losa se agrieta/cede en 3D, el **oso polar** ruge y lanza un zarpazo con sacudida de cámara, se pierde la apuesta y lo acumulado, y se revelan en semitransparencia el resto de trampas y casillas seguras de toda la torre.
+  - **`Cash Out` y Cima:** Disponible tras superar al menos el Piso 1 (`Math.floor(apuesta × multiplicadorActual)`). Si conquistas el último piso, cobras automáticamente el premio máximo con celebración especial.
+
 ---
 
 ## 🎮 Controles
@@ -144,6 +156,13 @@
 - `Espacio` / `Enter` — **Apostar y Nadar** al instante en ventana de apuestas, o **Retirar (`Cash Out`)** en cualquier segundo mientras el delfín sigue nadando
 - `Esc` o botón `Levantarse` — Volver al salón (avisa si tienes una apuesta activa sin retirar)
 
+### La Torre del Oso Polar 3D ("Polar Bear Tower")
+- `E` frente a la torre monumental Norte-Noreste (`[E] Jugar a La Torre del Oso Polar`) — Transición suave (*lerp*) con seguimiento vertical de cámara a medida que asciendes
+- **Configuración previa:** Ajusta la apuesta (`Min`, `1/2`, `2×`, `Max`), elige dificultad (`Tranquilo` 3/4, `Normal` 2/4 o `Extremo` 1/4) y pulsa `Iniciar ascenso`
+- **Clic en las 4 losas iluminadas del piso activo** (o teclas `1`–`4`) — Elegir casilla para subir de piso
+- `Espacio` / `Enter` o botón `Cash Out` — Iniciar ascenso o cobrar `Math.floor(apuesta × multiplicadorActual)` tras superar al menos el Piso 1
+- `Esc` o botón `Levantarse` — Volver al salón (avisa y exige cobrar o resolver si hay una ronda activa)
+
 ### Multijugador Online P2P (WebRTC · Zero Backend)
 - Pulsa **🏆 Sala · Competición** arriba a la derecha para abrir el panel de sala multijugador (100% compatible con GitHub Pages, sin servidor propio).
 - **Conexión rápida por código o enlace:**
@@ -183,6 +202,7 @@ src/
 ├── precision/         # Motor Glacial Golf & Darts (distancia normalizada, anillos 0x-15x, viento ártico) + tests
 ├── boxes/             # Motor Glacial Boxes (6/9/12 cajas selladas, trampas, multiplicador progresivo, Cash-Out) + tests
 ├── dolphin/           # Motor Dolphin Crash (curva exponencial en tiempo real, Auto Cash-Out, historial) + tests
+├── polartower/        # Motor La Torre del Oso Polar (9 pisos × 4 casillas, 3 dificultades, Cash-Out) + tests
 ├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los juegos)
 └── ui/                # HUDs minimalistas flotantes (juegos + MultiplayerHud)
 ```
