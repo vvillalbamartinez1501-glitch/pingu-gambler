@@ -7,6 +7,7 @@ import {
 } from '../fishrun/fishRunEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -326,18 +327,20 @@ export class FishRunHud {
           </div>
 
           <div class="hud-actions">
-            ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
+            ${renderUtilityGroup(`
+              ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
+              <button class="icon-btn" data-fr-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+              <button class="icon-btn" data-fr-action="open-rules" title="Reglas de Glacial Fish Run" aria-label="Reglas">
+                ?
+              </button>
+            `)}
             <button class="standup-btn" data-fr-action="stand-up" ${this.predatorLock ? 'disabled' : ''} title="${
               isActive ? 'Resuelve o retírate antes de levantarte' : 'Volver al salón 3D (Esc)'
             }">
-              <span>← Levantarse</span>
+              <span>← <span class="pg-hide-mobile">Levantarse</span></span>
               <kbd>Esc</kbd>
-            </button>
-            <button class="icon-btn" data-fr-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-fr-action="open-rules" title="Reglas de Glacial Fish Run" aria-label="Reglas">
-              ?
             </button>
           </div>
         </header>
@@ -379,6 +382,7 @@ export class FishRunHud {
     `;
 
     this.bindDomEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindDomEvents(): void {

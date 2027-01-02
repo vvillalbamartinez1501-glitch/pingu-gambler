@@ -9,6 +9,7 @@ import {
   DiceRollResult,
 } from '../dice/diceEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 
 const FISH_CHIP_SVG = `
   <svg class="fish-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -330,19 +331,21 @@ export class DiceHud {
           </div>
 
           <div class="hud-actions">
+            ${renderUtilityGroup(`
+              <button class="icon-btn" data-dice-action="toggle-mute" title="${
+                isMuted ? 'Activar sonido' : 'Silenciar'
+              }" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+              <button class="icon-btn" data-dice-action="open-rules" title="Reglas de Glacial Dice" aria-label="Reglas">
+                ?
+              </button>
+            `)}
             <button class="standup-btn" data-dice-action="stand-up" ${this.rolling ? 'disabled' : ''} title="${
       this.rolling ? 'Espera a que se detenga el dado' : 'Volver al salón 3D (Esc)'
     }">
-              <span>← Levantarse</span>
+              <span>← <span class="pg-hide-mobile">Levantarse</span></span>
               <kbd>Esc</kbd>
-            </button>
-            <button class="icon-btn" data-dice-action="toggle-mute" title="${
-              isMuted ? 'Activar sonido' : 'Silenciar'
-            }" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-dice-action="open-rules" title="Reglas de Glacial Dice" aria-label="Reglas">
-              ?
             </button>
           </div>
         </header>
@@ -469,6 +472,7 @@ export class DiceHud {
     `;
 
     this.bindEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindEvents(): void {

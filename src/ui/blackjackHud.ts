@@ -12,6 +12,7 @@ import type {
 } from '../multiplayer/sharedTableSession';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -457,16 +458,18 @@ export class BlackjackHud {
           </div>
 
           <div class="hud-actions">
-            ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
+            ${renderUtilityGroup(`
+              ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
+              <button class="icon-btn" data-bj-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+              <button class="icon-btn" data-bj-action="open-rules" title="Reglas de Blackjack" aria-label="Reglas">
+                ?
+              </button>
+            `)}
             <button class="standup-btn" data-bj-action="stand-up" ${handActive ? 'disabled' : ''} title="${handActive ? 'Termina la mano para levantarte' : 'Volver al salón 3D (Esc)'}">
-              <span>← Levantarse</span>
+              <span>← <span class="pg-hide-mobile">Levantarse</span></span>
               <kbd>Esc</kbd>
-            </button>
-            <button class="icon-btn" data-bj-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-bj-action="open-rules" title="Reglas de Blackjack" aria-label="Reglas">
-              ?
             </button>
           </div>
         </header>
@@ -486,6 +489,7 @@ export class BlackjackHud {
     `;
 
     this.bindDomEvents();
+    bindUtilityGroup(this.root);
   }
 
   private stepSharedBet(currentBet: number, delta: 1 | -1): void {
@@ -647,17 +651,19 @@ export class BlackjackHud {
           </div>
 
           <div class="hud-actions">
-            <button class="shared-bots-toggle ${snap.fillWithBots ? 'is-on' : 'is-off'}" data-shared-bj="toggle-bots" title="Alternar relleno de sillas vacías con bots">
-              ${snap.fillWithBots ? '🤖 Bots: ON' : '👥 Solo Humanos'}
-            </button>
+            ${renderUtilityGroup(`
+              <button class="shared-bots-toggle ${snap.fillWithBots ? 'is-on' : 'is-off'}" data-shared-bj="toggle-bots" title="Alternar relleno de sillas vacías con bots">
+                ${snap.fillWithBots ? '🤖 Bots: ON' : '👥 Solo Humanos'}
+              </button>
+              <button class="icon-btn" data-shared-bj="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+              <button class="icon-btn" data-shared-bj="open-rules" title="Reglas" aria-label="Reglas">?</button>
+            `)}
             <button class="standup-btn" data-shared-bj="stand-up" title="Levantarse de la mesa (Esc)">
-              <span>← Levantarse</span>
+              <span>← <span class="pg-hide-mobile">Levantarse</span></span>
               <kbd>Esc</kbd>
             </button>
-            <button class="icon-btn" data-shared-bj="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-shared-bj="open-rules" title="Reglas" aria-label="Reglas">?</button>
           </div>
         </header>
 
@@ -670,6 +676,7 @@ export class BlackjackHud {
     `;
 
     this.bindSharedDomEvents(snap, mySeat.bet);
+    bindUtilityGroup(this.root);
   }
 
   private bindSharedDomEvents(snap: SharedBlackjackSnapshot, currentBet: number): void {

@@ -2,6 +2,7 @@ import { SoundEngine } from '../audio/soundEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { SlotsEngine, SpinOutcome } from '../slots/slotsEngine';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -232,17 +233,19 @@ export class SlotsHud {
           </div>
 
           <div class="hud-actions">
-            ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
-            <button class="standup-btn slots-guide-btn ${this.showPaytable ? 'is-active' : ''}" data-slot-action="toggle-paytable" title="Ver cuánto paga cada símbolo en combinación de 3 (G)" aria-label="Guía de premios">
-              <span>🏆 Premios</span>
-              <kbd>G</kbd>
-            </button>
+            ${renderUtilityGroup(`
+              ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
+              <button class="standup-btn slots-guide-btn ${this.showPaytable ? 'is-active' : ''}" data-slot-action="toggle-paytable" title="Ver cuánto paga cada símbolo en combinación de 3 (G)" aria-label="Guía de premios">
+                <span>🏆 Premios</span>
+                <kbd>G</kbd>
+              </button>
+              <button class="icon-btn" data-slot-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+            `)}
             <button class="standup-btn" data-slot-action="exit" ${spinning ? 'disabled' : ''} title="Volver al salón 3D (Esc)">
-              <span>← Salir</span>
+              <span>← <span class="pg-hide-mobile">Salir</span></span>
               <kbd>Esc</kbd>
-            </button>
-            <button class="icon-btn" data-slot-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
             </button>
           </div>
         </header>
@@ -286,6 +289,7 @@ export class SlotsHud {
     `;
 
     this.bindDomEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindDomEvents(): void {

@@ -9,6 +9,7 @@ import {
   formatDistanceCm,
 } from '../precision/precisionTargetEngine';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -416,10 +417,12 @@ export class GolfDartsHud {
             ${FISH_CHIP_SVG}
             <span>${chips.toLocaleString('es-ES')}</span>
           </div>
-          ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
-          <button class="icon-btn" data-gd-action="rules" title="Reglas y multiplicadores" aria-label="Reglas">?</button>
-          <button class="icon-btn" data-gd-action="mute" title="Sonido" aria-label="Sonido">${isMuted ? '🔇' : '🔊'}</button>
-          <button class="standup-btn" data-gd-action="standup" title="Volver al salón (Esc)">← Levantarse</button>
+          ${renderUtilityGroup(`
+            ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
+            <button class="icon-btn" data-gd-action="rules" title="Reglas y multiplicadores" aria-label="Reglas">?</button>
+            <button class="icon-btn" data-gd-action="mute" title="Sonido" aria-label="Sonido">${isMuted ? '🔇' : '🔊'}</button>
+          `)}
+          <button class="standup-btn" data-gd-action="standup" title="Volver al salón (Esc)">← <span class="pg-hide-mobile">Levantarse</span></button>
         </div>
       </header>
 
@@ -509,6 +512,7 @@ export class GolfDartsHud {
     this.updateLiveMetersDom();
 
     this.bindDomEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindDomEvents(): void {

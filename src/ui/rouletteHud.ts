@@ -11,6 +11,7 @@ import {
 } from '../roulette/rouletteEngine';
 import { RouletteCameraFocus } from '../world3d/rouletteTable3D';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -318,20 +319,22 @@ export class RouletteHud {
           </div>
 
           <div class="hud-actions">
-            ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
-            <button class="standup-btn" data-rl-action="toggle-view" title="Alternar vista entre tapete y rueda (V)">
-              <span>${this.cameraFocus === 'table' ? '🎡 Vista Rueda' : '🎯 Vista Tapete'}</span>
-              <kbd>V</kbd>
-            </button>
+            ${renderUtilityGroup(`
+              ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
+              <button class="standup-btn" data-rl-action="toggle-view" title="Alternar vista entre tapete y rueda (V)">
+                <span>${this.cameraFocus === 'table' ? '🎡 Vista Rueda' : '🎯 Vista Tapete'}</span>
+                <kbd>V</kbd>
+              </button>
+              <button class="icon-btn" data-rl-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+              <button class="icon-btn" data-rl-action="open-rules" title="Reglas y pagos" aria-label="Reglas">
+                ?
+              </button>
+            `)}
             <button class="standup-btn" data-rl-action="stand-up" ${spinning ? 'disabled' : ''} title="Volver al salón 3D (Esc)">
-              <span>← Levantarse</span>
+              <span>← <span class="pg-hide-mobile">Levantarse</span></span>
               <kbd>Esc</kbd>
-            </button>
-            <button class="icon-btn" data-rl-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-rl-action="open-rules" title="Reglas y pagos" aria-label="Reglas">
-              ?
             </button>
           </div>
         </header>
@@ -391,6 +394,7 @@ export class RouletteHud {
     `;
 
     this.bindDomEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindDomEvents(): void {

@@ -10,6 +10,7 @@ import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { ActionConstraints, GameEvent, GameState, Player } from '../poker/types';
 import { SeatScreenAnchor } from '../world3d/pokerTable3D';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -629,20 +630,22 @@ export class PokerHud {
           </div>
 
           <div class="hud-actions">
-            ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
-            <button class="standup-btn" data-action="stand-up" title="Volver a caminar por el casino (Esc)">
-              <span>← Levantarse</span>
-              <kbd>Esc</kbd>
-            </button>
             <div class="wins-pill" title="Manos ganadas">
               <span>🏆</span>
               <span>${state.handsWonByHuman}</span>
             </div>
-            <button class="icon-btn" data-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-action="open-rules" title="Reglas y jerarquía" aria-label="Reglas">
-              ?
+            ${renderUtilityGroup(`
+              ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
+              <button class="icon-btn" data-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+              <button class="icon-btn" data-action="open-rules" title="Reglas y jerarquía" aria-label="Reglas">
+                ?
+              </button>
+            `)}
+            <button class="standup-btn" data-action="stand-up" title="Volver a caminar por el casino (Esc)">
+              <span>← <span class="pg-hide-mobile">Levantarse</span></span>
+              <kbd>Esc</kbd>
             </button>
           </div>
         </header>
@@ -669,6 +672,7 @@ export class PokerHud {
     }
 
     this.bindDomEvents();
+    bindUtilityGroup(this.root);
   }
 
   private computeSharedConstraints(
@@ -927,15 +931,17 @@ export class PokerHud {
           </div>
 
           <div class="hud-actions">
-            ${botsToggleBtn}
+            ${renderUtilityGroup(`
+              ${botsToggleBtn}
+              <button class="icon-btn" data-shared-poker="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+              <button class="icon-btn" data-shared-poker="open-rules" title="Reglas" aria-label="Reglas">?</button>
+            `)}
             <button class="standup-btn" data-shared-poker="stand-up" title="Levantarse de la mesa (Esc)">
-              <span>← Levantarse</span>
+              <span>← <span class="pg-hide-mobile">Levantarse</span></span>
               <kbd>Esc</kbd>
             </button>
-            <button class="icon-btn" data-shared-poker="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-shared-poker="open-rules" title="Reglas" aria-label="Reglas">?</button>
           </div>
         </header>
 
@@ -954,6 +960,7 @@ export class PokerHud {
     }
 
     this.bindSharedDomEvents(snap);
+    bindUtilityGroup(this.root);
   }
 
   private bindSharedDomEvents(snap: SharedPokerSnapshot): void {

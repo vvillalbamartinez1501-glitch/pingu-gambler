@@ -1,5 +1,6 @@
 import { SoundEngine } from '../audio/soundEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   SCRATCH_SYMBOL_MAP,
   SCRATCH_SYMBOLS,
@@ -206,7 +207,7 @@ export class ScratchHud {
         <div class="top-hud-left">
           <button class="stand-up-btn" id="scratch-stand-btn" type="button" title="Volver al salón (Esc)">
             <span>←</span>
-            <span>Levantarse</span>
+            <span class="pg-hide-mobile">Levantarse</span>
           </button>
           <div class="brand-pill compact">
             <span class="brand-crest">❄</span>
@@ -222,10 +223,12 @@ export class ScratchHud {
             ${FISH_CHIP_SVG}
             <span>${chips.toLocaleString('es-ES')}</span>
           </div>
-          <button class="icon-btn" id="scratch-rules-btn" type="button" title="Tabla de premios" aria-label="Tabla de premios">?</button>
-          <button class="icon-btn" id="scratch-mute-btn" type="button" title="Sonido" aria-label="Sonido">
-            ${this.sound.isMuted() ? '🔇' : '🔊'}
-          </button>
+          ${renderUtilityGroup(`
+            <button class="icon-btn" id="scratch-rules-btn" type="button" title="Tabla de premios" aria-label="Tabla de premios">?</button>
+            <button class="icon-btn" id="scratch-mute-btn" type="button" title="Sonido" aria-label="Sonido">
+              ${this.sound.isMuted() ? '🔇' : '🔊'}
+            </button>
+          `)}
         </div>
       </header>
 
@@ -296,6 +299,7 @@ export class ScratchHud {
     `;
 
     this.bindEvents();
+    bindUtilityGroup(this.root);
   }
 
   private renderRulesModal(): string {

@@ -13,6 +13,7 @@ import {
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { Boxes3DSyncEvent } from '../world3d/boxesTable3D';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -279,11 +280,13 @@ export class BoxesHud {
               ? `<button class="btn btn-gold btn-sm" id="boxes-rebuy-btn" type="button">+${STARTING_CHIPS.toLocaleString('es-ES')} 🐟</button>`
               : ''
           }
-          ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
-          <button class="icon-btn" id="boxes-rules-btn" type="button" title="Reglas de Glacial Boxes">?</button>
-          <button class="icon-btn" id="boxes-mute-btn" type="button" title="Sonido">${this.sound.isMuted() ? '🔇' : '🔊'}</button>
-          <button class="stand-up-btn" id="boxes-standup-btn" type="button">
-            <span>Levantarse</span>
+          ${renderUtilityGroup(`
+            ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
+            <button class="icon-btn" id="boxes-rules-btn" type="button" title="Reglas de Glacial Boxes">?</button>
+            <button class="icon-btn" id="boxes-mute-btn" type="button" title="Sonido">${this.sound.isMuted() ? '🔇' : '🔊'}</button>
+          `)}
+          <button class="stand-up-btn" id="boxes-standup-btn" type="button" title="Volver al salón (Esc)">
+            <span>← <span class="pg-hide-mobile">Levantarse</span></span>
             <kbd>Esc</kbd>
           </button>
         </div>
@@ -407,6 +410,7 @@ export class BoxesHud {
     `;
 
     this.bindDomEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindDomEvents(): void {

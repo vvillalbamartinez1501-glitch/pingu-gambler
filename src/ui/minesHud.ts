@@ -8,6 +8,7 @@ import {
 } from '../mines/minesEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -305,10 +306,12 @@ export class MinesHud {
             ${FISH_CHIP_SVG}
             <span>${chips.toLocaleString('es-ES')}</span>
           </div>
-          ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
-          <button class="icon-btn" data-mn-action="rules" title="Reglas" aria-label="Reglas">?</button>
-          <button class="icon-btn" data-mn-action="mute" title="Sonido" aria-label="Sonido">${isMuted ? '🔇' : '🔊'}</button>
-          <button class="standup-btn" data-mn-action="standup" title="Volver al salón (Esc)">← Levantarse</button>
+          ${renderUtilityGroup(`
+            ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
+            <button class="icon-btn" data-mn-action="rules" title="Reglas" aria-label="Reglas">?</button>
+            <button class="icon-btn" data-mn-action="mute" title="Sonido" aria-label="Sonido">${isMuted ? '🔇' : '🔊'}</button>
+          `)}
+          <button class="standup-btn" data-mn-action="standup" title="Volver al salón (Esc)">← <span class="pg-hide-mobile">Levantarse</span></button>
         </div>
       </header>
 
@@ -393,6 +396,7 @@ export class MinesHud {
     `;
 
     this.bindEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindEvents(): void {

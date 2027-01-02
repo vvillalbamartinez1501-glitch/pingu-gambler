@@ -8,6 +8,7 @@ import {
 } from '../plinko/plinkoEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -235,16 +236,18 @@ export class PlinkoHud {
           </div>
 
           <div class="hud-actions">
-            ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
+            ${renderUtilityGroup(`
+              ${npcSeats.length > 0 ? renderNpcSeatsButton(npcSeats, this.showNpcModal) : ''}
+              <button class="icon-btn" data-pl-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
+                ${isMuted ? '🔇' : '🔊'}
+              </button>
+              <button class="icon-btn" data-pl-action="open-rules" title="Reglas de Plinko" aria-label="Reglas">
+                ?
+              </button>
+            `)}
             <button class="standup-btn" data-pl-action="stand-up" ${hasBalls ? 'disabled' : ''} title="${hasBalls ? 'Espera a que caigan las bolas activas' : 'Volver al salón 3D (Esc)'}">
-              <span>← Levantarse</span>
+              <span>← <span class="pg-hide-mobile">Levantarse</span></span>
               <kbd>Esc</kbd>
-            </button>
-            <button class="icon-btn" data-pl-action="toggle-mute" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="Sonido">
-              ${isMuted ? '🔇' : '🔊'}
-            </button>
-            <button class="icon-btn" data-pl-action="open-rules" title="Reglas de Plinko" aria-label="Reglas">
-              ?
             </button>
           </div>
         </header>
@@ -303,6 +306,7 @@ export class PlinkoHud {
     `;
 
     this.bindDomEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindDomEvents(): void {

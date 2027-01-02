@@ -10,6 +10,7 @@ import {
 } from '../dolphin/dolphinCrashEngine';
 import { PokerEngine, STARTING_CHIPS } from '../poker/engine';
 import { NpcSeatInfo } from '../world3d/types';
+import { bindUtilityGroup, renderUtilityGroup } from './clubMenu';
 import {
   bindNpcSeatsEvents,
   renderNpcSeatsButton,
@@ -354,15 +355,17 @@ export class DolphinCrashHud {
             </div>
             ${
               chips < DOLPHIN_MIN_BET && isBetting
-                ? `<button class="hud-btn" id="dc-refill-btn" type="button">Recargar ${STARTING_CHIPS}</button>`
+                ? `<button class="btn btn-gold" id="dc-refill-btn" type="button">+${STARTING_CHIPS}</button>`
                 : ''
             }
-            ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
-            <button class="icon-btn" id="dc-rules-btn" title="Reglas" aria-label="Reglas">?</button>
-            <button class="icon-btn" id="dc-mute-btn" title="Sonido" aria-label="Sonido">${
-              this.sound.isMuted() ? '🔇' : '🔊'
-            }</button>
-            <button class="hud-btn" id="dc-standup-btn" type="button">Levantarse (Esc)</button>
+            ${renderUtilityGroup(`
+              ${renderNpcSeatsButton(npcSeats, this.showNpcModal)}
+              <button class="icon-btn" id="dc-rules-btn" title="Reglas" aria-label="Reglas">?</button>
+              <button class="icon-btn" id="dc-mute-btn" title="Sonido" aria-label="Sonido">${
+                this.sound.isMuted() ? '🔇' : '🔊'
+              }</button>
+            `)}
+            <button class="standup-btn" id="dc-standup-btn" type="button" title="Volver al salón (Esc)">← <span class="pg-hide-mobile">Levantarse</span></button>
           </div>
         </header>
 
@@ -512,6 +515,7 @@ export class DolphinCrashHud {
     this.countdownFillEl = this.root.querySelector('#dc-countdown-fill');
 
     this.bindEvents();
+    bindUtilityGroup(this.root);
   }
 
   private bindEvents(): void {
