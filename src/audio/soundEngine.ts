@@ -1640,4 +1640,173 @@ export class SoundEngine {
       this.playCoinClatter(6);
     }
   }
+
+  /** Crisp icy step/tap when selecting a slab on La Torre del Oso Polar */
+  public playTowerIceStep(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1180 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.055);
+
+    gain.gain.setValueAtTime(0.095, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.06);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
+  /** Ascending crystalline ding as the player climbs each safe floor of Polar Bear Tower */
+  public playTowerFloorDing(climbedFloors: number, totalFloors = 9): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const semitones = Math.min(18, Math.max(0, climbedFloors - 1) * 2);
+    const rootFreq = 440 * Math.pow(2, semitones / 12);
+    const harmonics = [rootFreq, rootFreq * 1.5];
+
+    harmonics.forEach((freq, idx) => {
+      const t = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      const peak = idx === 0 ? 0.095 : 0.055;
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.32 + (climbedFloors / totalFloors) * 0.14);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.5);
+    });
+  }
+
+  /** Ice crack + deep guttural polar bear roar when stepping on a trap tile */
+  public playTowerBearRoar(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Sharp ice slab fracture crack
+    const crackDur = 0.16;
+    const crackBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * crackDur), ctx.sampleRate);
+    const crackData = crackBuf.getChannelData(0);
+    for (let i = 0; i < crackData.length; i++) {
+      const env = Math.pow(1 - i / crackData.length, 2.2);
+      crackData[i] = (Math.random() * 2 - 1) * env;
+    }
+    const crackSrc = ctx.createBufferSource();
+    crackSrc.buffer = crackBuf;
+
+    const crackFilter = ctx.createBiquadFilter();
+    crackFilter.type = 'bandpass';
+    crackFilter.frequency.setValueAtTime(2400, now);
+    crackFilter.frequency.exponentialRampToValueAtTime(520, now + crackDur);
+    crackFilter.Q.value = 1.3;
+
+    const crackGain = ctx.createGain();
+    crackGain.gain.setValueAtTime(0.22, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + crackDur);
+
+    crackSrc.connect(crackFilter);
+    crackFilter.connect(crackGain);
+    crackGain.connect(ctx.destination);
+    crackSrc.start(now);
+
+    // 2. Deep sawtooth polar bear roar with growl LFO modulation
+    const roarStart = now + 0.04;
+    const roarDur = 0.62;
+    const roarOsc = ctx.createOscillator();
+    roarOsc.type = 'sawtooth';
+    roarOsc.frequency.setValueAtTime(145, roarStart);
+    roarOsc.frequency.exponentialRampToValueAtTime(64, roarStart + roarDur);
+
+    const growlLfo = ctx.createOscillator();
+    const growlDepth = ctx.createGain();
+    growlLfo.frequency.value = 26;
+    growlDepth.gain.value = 18;
+    growlLfo.connect(growlDepth);
+    growlDepth.connect(roarOsc.frequency);
+
+    const roarFilter = ctx.createBiquadFilter();
+    roarFilter.type = 'lowpass';
+    roarFilter.frequency.setValueAtTime(520, roarStart);
+    roarFilter.frequency.exponentialRampToValueAtTime(160, roarStart + roarDur);
+    roarFilter.Q.value = 2.4;
+
+    const roarGain = ctx.createGain();
+    roarGain.gain.setValueAtTime(0.001, roarStart);
+    roarGain.gain.linearRampToValueAtTime(0.22, roarStart + 0.08);
+    roarGain.gain.exponentialRampToValueAtTime(0.0008, roarStart + roarDur);
+
+    roarOsc.connect(roarFilter);
+    roarFilter.connect(roarGain);
+    roarGain.connect(ctx.destination);
+    roarOsc.start(roarStart);
+    growlLfo.start(roarStart);
+    roarOsc.stop(roarStart + roarDur + 0.02);
+    growlLfo.stop(roarStart + roarDur + 0.02);
+
+    // 3. Sub-bass paw slam thud
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(110, now + 0.02);
+    thud.frequency.exponentialRampToValueAtTime(34, now + 0.28);
+    thudGain.gain.setValueAtTime(0.26, now + 0.02);
+    thudGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.3);
+    thud.connect(thudGain);
+    thudGain.connect(ctx.destination);
+    thud.start(now + 0.02);
+    thud.stop(now + 0.32);
+  }
+
+  /** Bright chord on Cash Out or celebratory fanfare on crowning the Polar Bear Tower summit */
+  public playTowerCashOut(multiplier: number, isSummit = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const isBig = isSummit || multiplier >= 4.0;
+    const notes = isSummit
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0]
+      : isBig
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      : [523.25, 659.25, 783.99, 1046.5];
+
+    const step = isSummit ? 0.055 : 0.05;
+    notes.forEach((freq, idx) => {
+      const t = now + idx * step;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isBig ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(isSummit ? 0.115 : 0.09, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + (isSummit ? 0.65 : 0.48));
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.7);
+    });
+
+    if (isSummit) {
+      this.playCoinClatter(10);
+    } else if (isBig) {
+      this.playCoinClatter(5);
+    }
+  }
 }
