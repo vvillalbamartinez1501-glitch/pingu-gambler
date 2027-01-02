@@ -166,7 +166,8 @@ export class PlinkoBoard3D {
   private readonly slotVisuals: SlotVisual[] = [];
   private readonly bouncingSlots = new Set<SlotVisual>();
 
-  private readonly ballMeshes = new Map<number, THREE.Mesh>();
+  private ballInstancedMesh: THREE.InstancedMesh | null = null;
+  private ballInstanceCapacity = 64;
   private readonly penguins: PenguinModel[] = [];
   private readonly npcChairLocalPositions: THREE.Vector3[] = [
     new THREE.Vector3(-2.35, 0, 0.55),
@@ -387,13 +388,19 @@ export class PlinkoBoard3D {
     this.slotVisuals.length = 0;
     this.bouncingSlots.clear();
 
-    // Update ball sphere geometry size for current row density
+    // Update ball sphere geometry size to match physics collision radius & rebuild instanced pool
+    if (this.ballInstancedMesh) {
+      this.ballsLayer.remove(this.ballInstancedMesh);
+      this.ballInstancedMesh.dispose();
+      this.ballInstancedMesh = null;
+    }
     this.ballGeo.dispose();
     this.ballGeo = new THREE.SphereGeometry(
-      Math.max(0.032, ballRadiusNorm * BOARD_HALF_W * 1.15),
+      Math.max(0.028, ballRadiusNorm * BOARD_HALF_W * 1.02),
       12,
       10
     );
+    this.ensureBallInstancedMesh(this.ballInstanceCapacity);
 
     // Build ALL 3D Pegs as a SINGLE InstancedMesh (1 draw call instead of up to 152!)
     const pegR = Math.max(0.022, pegRadiusNorm * BOARD_HALF_W * 1.05);
@@ -441,6 +448,26 @@ export class PlinkoBoard3D {
     });
   }
 
+  private ensureBallInstancedMesh(requiredCount: number): THREE.InstancedMesh {
+    if (this.ballInstancedMesh && requiredCount <= this.ballInstanceCapacity) {
+      return this.ballInstancedMesh;
+    }
+    if (this.ballInstancedMesh) {
+      this.ballsLayer.remove(this.ballInstancedMesh);
+      this.ballInstancedMesh.dispose();
+    }
+    while (this.ballInstanceCapacity < requiredCount) {
+      this.ballInstanceCapacity *= 2;
+    }
+    const inst = new THREE.InstancedMesh(this.ballGeo, this.matBall, this.ballInstanceCapacity);
+    inst.frustumCulled = false;
+    inst.count = 0;
+    inst.visible = false;
+    this.ballInstancedMesh = inst;
+    this.ballsLayer.add(inst);
+    return inst;
+  }
+
   public syncBallsAndEvents(
     activeBalls: PlinkoBall[],
     pegHits: PlinkoPegHitEvent[],
@@ -482,23 +509,27 @@ export class PlinkoBoard3D {
       }
     }
 
-    // 3. Sync 3D ball meshes (zero Vector3 allocation)
-    const activeIds = new Set(activeBalls.map((b) => b.id));
-    for (const [id, mesh] of this.ballMeshes.entries()) {
-      if (!activeIds.has(id)) {
-        this.ballsLayer.remove(mesh);
-        this.ballMeshes.delete(id);
+    // 3. Sync 3D balls via a single InstancedMesh (1 draw call, zero per-frame allocations)
+    const count = activeBalls.length;
+    if (count === 0) {
+      if (this.ballInstancedMesh) {
+        this.ballInstancedMesh.count = 0;
+        this.ballInstancedMesh.visible = false;
       }
-    }
-
-    for (const b of activeBalls) {
-      let mesh = this.ballMeshes.get(b.id);
-      if (!mesh) {
-        mesh = new THREE.Mesh(this.ballGeo, this.matBall);
-        this.ballMeshes.set(b.id, mesh);
-        this.ballsLayer.add(mesh);
+    } else {
+      const inst = this.ensureBallInstancedMesh(count);
+      inst.visible = true;
+      inst.count = count;
+      for (let i = 0; i < count; i++) {
+        const b = activeBalls[i];
+        _tempMatrix.makeTranslation(
+          b.x * BOARD_HALF_W,
+          BOARD_BOTTOM_Y + b.y * BOARD_SPAN_Y,
+          0.145
+        );
+        inst.setMatrixAt(i, _tempMatrix);
       }
-      mesh.position.set(b.x * BOARD_HALF_W, BOARD_BOTTOM_Y + b.y * BOARD_SPAN_Y, 0.145);
+      inst.instanceMatrix.needsUpdate = true;
     }
 
     // Track falling balls with host & spectator gaze

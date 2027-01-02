@@ -61,4 +61,52 @@ describe('PlinkoEngine', () => {
     expect(engine.setRows(16)).toBe(true);
     expect(engine.getMultipliers()).toHaveLength(17);
   });
+
+  it('resolves ball-to-ball collisions and keeps dense drops stable across all row counts', () => {
+    for (const rows of PLINKO_ROW_OPTIONS) {
+      const engine = new PlinkoEngine();
+      engine.setRows(rows);
+
+      // Drop 20 balls in tight succession near the center so they collide mid-flight
+      const totalBalls = 20;
+      let launched = 0;
+      let totalBallHits = 0;
+      const landings = [];
+
+      let allFinite = true;
+      for (let frame = 0; frame < 900 && (launched < totalBalls || engine.hasActiveBalls()); frame++) {
+        if (launched < totalBalls && frame % 2 === 0) {
+          const res = engine.dropBall(1000, ((launched % 3) - 1) * 0.02);
+          if (!res) throw new Error('Expected ball drop to succeed');
+          launched++;
+        }
+
+        const out = engine.step(1 / 60);
+        totalBallHits += out.ballHits;
+        landings.push(...out.landings);
+
+        for (const ball of engine.getActiveBalls()) {
+          if (
+            !Number.isFinite(ball.x) ||
+            !Number.isFinite(ball.y) ||
+            !Number.isFinite(ball.vx) ||
+            !Number.isFinite(ball.vy)
+          ) {
+            allFinite = false;
+          }
+        }
+      }
+
+      expect(allFinite).toBe(true);
+
+      expect(engine.hasActiveBalls()).toBe(false);
+      expect(landings).toHaveLength(totalBalls);
+      expect(totalBallHits).toBeGreaterThan(0);
+
+      for (const landing of landings) {
+        expect(landing.slotIndex).toBeGreaterThanOrEqual(0);
+        expect(landing.slotIndex).toBeLessThanOrEqual(rows);
+      }
+    }
+  });
 });

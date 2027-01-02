@@ -3,6 +3,12 @@ import type {
   SharedPotTransaction,
 } from '../economy/economyManager';
 import type { PlayerActivity, PlayerPresence } from '../multiplayer/presence';
+import type {
+  SharedTableAction,
+  SharedTableId,
+  SharedTablePlayerProfile,
+  SharedTableStatePayload,
+} from '../multiplayer/sharedTableSession';
 import type { ChibiPenguinPreset } from '../world3d/penguinChibiBuilder';
 
 export type ReactionKind = 'win' | 'lose' | 'jackpot' | 'bust';
@@ -67,6 +73,35 @@ export type ReliableChannelMessage =
       type: 'reaction_event';
       playerId: string;
       reaction: ReactionKind;
+    }
+  | {
+      type: 'table_join';
+      tableId: SharedTableId;
+      player: SharedTablePlayerProfile;
+    }
+  | {
+      type: 'table_leave';
+      tableId: SharedTableId;
+      playerId: string;
+    }
+  | {
+      type: 'table_config';
+      tableId: SharedTableId;
+      fillWithBots: boolean;
+    }
+  | {
+      type: 'table_action';
+      playerId: string;
+      payload: SharedTableAction;
+    }
+  | {
+      type: 'table_state';
+      payload: SharedTableStatePayload;
+    }
+  | {
+      type: 'table_resync_request';
+      tableId: SharedTableId;
+      playerId: string;
     }
   | {
       type: 'ping';

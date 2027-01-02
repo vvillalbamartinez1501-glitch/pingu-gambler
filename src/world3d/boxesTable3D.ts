@@ -27,17 +27,19 @@ interface BoxVisual {
   index: number;
   root: THREE.Group;
   bodyGroup: THREE.Group;
-  lidPivot: THREE.Group;
+  lidGroup: THREE.Group;
   hitMesh: THREE.Mesh;
   baseMat: THREE.MeshStandardMaterial;
   lidMat: THREE.MeshStandardMaterial;
   ribbonMat: THREE.MeshStandardMaterial;
+  lidRibbonMat: THREE.MeshStandardMaterial;
   contentRoot: THREE.Group;
   basePos: THREE.Vector3;
+  lidBaseY: number;
   // Animation state
   state: 'closed' | 'opening' | 'opened' | 'ghost_revealed';
   animTimer: number;
-  lidAngle: number;
+  lidVanish: number;
   liftY: number;
   revealedKind: 'prize' | 'trap' | null;
   pendingOpenSound: boolean;
@@ -526,6 +528,8 @@ export class BoxesTable3D {
         opacity: 1,
       });
 
+      const lidRibbonMat = ribbonMat.clone();
+
       // Box base
       const baseMesh = new THREE.Mesh(
         new THREE.BoxGeometry(boxSize, bodyH, boxSize),
@@ -550,42 +554,42 @@ export class BoxesTable3D {
       ribZ.position.y = bodyH / 2;
       bodyGroup.add(ribZ);
 
-      // Articulated lid hinged at the back edge (-Z)
-      const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, bodyH, -boxSize / 2);
-      bodyGroup.add(lidPivot);
+      // Centered lid group that vanishes cleanly upward on open so rear boxes stay unobstructed
+      const lidGroup = new THREE.Group();
+      lidGroup.position.set(0, bodyH, 0);
+      bodyGroup.add(lidGroup);
 
       const lidMesh = new THREE.Mesh(
         new THREE.BoxGeometry(boxSize + 0.04, lidH, boxSize + 0.04),
         lidMat
       );
-      lidMesh.position.set(0, lidH / 2, boxSize / 2);
-      lidPivot.add(lidMesh);
+      lidMesh.position.set(0, lidH / 2, 0);
+      lidGroup.add(lidMesh);
 
       const lidRibX = new THREE.Mesh(
         new THREE.BoxGeometry(boxSize + 0.05, lidH + 0.01, ribW),
-        ribbonMat
+        lidRibbonMat
       );
-      lidRibX.position.set(0, lidH / 2, boxSize / 2);
-      lidPivot.add(lidRibX);
+      lidRibX.position.set(0, lidH / 2, 0);
+      lidGroup.add(lidRibX);
 
       const lidRibZ = new THREE.Mesh(
         new THREE.BoxGeometry(ribW, lidH + 0.01, boxSize + 0.05),
-        ribbonMat
+        lidRibbonMat
       );
-      lidRibZ.position.set(0, lidH / 2, boxSize / 2);
-      lidPivot.add(lidRibZ);
+      lidRibZ.position.set(0, lidH / 2, 0);
+      lidGroup.add(lidRibZ);
 
       // Bow knot on top of lid
-      const bowL = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.014, 6, 12), ribbonMat);
-      bowL.position.set(-0.04, lidH + 0.03, boxSize / 2);
+      const bowL = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.014, 6, 12), lidRibbonMat);
+      bowL.position.set(-0.04, lidH + 0.03, 0);
       bowL.rotation.y = 0.4;
-      lidPivot.add(bowL);
+      lidGroup.add(bowL);
 
-      const bowR = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.014, 6, 12), ribbonMat);
-      bowR.position.set(0.04, lidH + 0.03, boxSize / 2);
+      const bowR = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.014, 6, 12), lidRibbonMat);
+      bowR.position.set(0.04, lidH + 0.03, 0);
       bowR.rotation.y = -0.4;
-      lidPivot.add(bowR);
+      lidGroup.add(bowR);
 
       // Content container (holds revealed 3D prize or trap)
       const contentRoot = new THREE.Group();
@@ -606,16 +610,18 @@ export class BoxesTable3D {
         index: i,
         root,
         bodyGroup,
-        lidPivot,
+        lidGroup,
         hitMesh,
         baseMat,
         lidMat,
         ribbonMat,
+        lidRibbonMat,
         contentRoot,
         basePos,
+        lidBaseY: bodyH,
         state: 'closed',
         animTimer: 0,
-        lidAngle: 0,
+        lidVanish: 0,
         liftY: 0,
         revealedKind: null,
         pendingOpenSound: false,
@@ -627,7 +633,7 @@ export class BoxesTable3D {
   }
 
   public getBoxHitMeshes(): THREE.Mesh[] {
-    return this.boxVisuals.map((b) => b.hitMesh);
+    return this.boxVisuals.filter((b) => b.state === 'closed').map((b) => b.hitMesh);
   }
 
   public setHoveredBox(index: number | null): void {
@@ -661,10 +667,12 @@ export class BoxesTable3D {
       // Semi-transparent arctic shell so remaining sealed prizes/traps are clearly readable
       vis.baseMat.transparent = true;
       vis.baseMat.opacity = 0.36;
-      vis.lidMat.transparent = true;
-      vis.lidMat.opacity = 0.36;
       vis.ribbonMat.transparent = true;
       vis.ribbonMat.opacity = 0.42;
+      vis.lidMat.transparent = true;
+      vis.lidMat.opacity = 0.6;
+      vis.lidRibbonMat.transparent = true;
+      vis.lidRibbonMat.opacity = 0.6;
 
       if (cell.kind === 'trap') {
         vis.baseMat.color.setHex(0x4c1d2e);
@@ -690,9 +698,12 @@ export class BoxesTable3D {
       for (const vis of this.boxVisuals) {
         vis.state = 'closed';
         vis.animTimer = 0;
-        vis.lidAngle = 0;
+        vis.lidVanish = 0;
         vis.liftY = 0;
-        vis.lidPivot.rotation.x = 0;
+        vis.lidGroup.visible = true;
+        vis.lidGroup.position.set(0, vis.lidBaseY, 0);
+        vis.lidGroup.scale.setScalar(1);
+        vis.lidGroup.rotation.set(0, 0, 0);
         vis.root.position.copy(vis.basePos);
         vis.bodyGroup.rotation.set(0, 0, 0);
         vis.revealedKind = null;
@@ -713,6 +724,10 @@ export class BoxesTable3D {
         vis.ribbonMat.transparent = false;
         vis.ribbonMat.opacity = 1;
         vis.ribbonMat.color.setHex(0xf5b841);
+
+        vis.lidRibbonMat.transparent = false;
+        vis.lidRibbonMat.opacity = 1;
+        vis.lidRibbonMat.color.setHex(0xf5b841);
       }
 
       if (event.type === 'start') {
@@ -834,8 +849,24 @@ export class BoxesTable3D {
 
           const tOpen = Math.min(1, (vis.animTimer - levitatePhase) / (openPhase - levitatePhase));
           const ease = 1 - Math.pow(1 - tOpen, 3);
-          vis.lidAngle = -1.95 * ease;
-          vis.lidPivot.rotation.x = vis.lidAngle;
+
+          // Pop lid upward, shrink, fade out and hide completely so rear boxes stay unobstructed
+          const tLid = Math.min(1, tOpen * 1.35);
+          const lidEase = 1 - Math.pow(1 - tLid, 3);
+          vis.lidVanish = lidEase;
+          if (tLid < 1) {
+            vis.lidGroup.visible = true;
+            vis.lidGroup.position.y = vis.lidBaseY + lidEase * 0.24;
+            vis.lidGroup.scale.setScalar(Math.max(0.001, 1 - lidEase));
+            vis.lidGroup.rotation.y = lidEase * 0.6;
+            vis.lidMat.transparent = true;
+            vis.lidMat.opacity = 1 - lidEase;
+            vis.lidRibbonMat.transparent = true;
+            vis.lidRibbonMat.opacity = 1 - lidEase;
+          } else {
+            vis.lidGroup.visible = false;
+          }
+
           vis.liftY = THREE.MathUtils.lerp(0.26, 0.02, ease);
           vis.root.position.y = vis.basePos.y + vis.liftY;
           vis.bodyGroup.rotation.z = THREE.MathUtils.lerp(vis.bodyGroup.rotation.z, 0, Math.min(1, dt * 14));
@@ -879,12 +910,27 @@ export class BoxesTable3D {
           }
         }
       } else if (vis.state === 'opened') {
+        vis.lidGroup.visible = false;
         // Gentle floating spin for revealed prize/trap
         vis.contentRoot.rotation.y += dt * (vis.revealedKind === 'prize' ? 1.8 : 0.7);
         vis.contentRoot.position.y = 0.44 + Math.sin(elapsed * 3.0 + vis.index) * 0.03;
       } else if (vis.state === 'ghost_revealed') {
-        vis.lidAngle = THREE.MathUtils.lerp(vis.lidAngle, -1.55, Math.min(1, dt * 8));
-        vis.lidPivot.rotation.x = vis.lidAngle;
+        vis.animTimer += dt;
+        const tGhostLid = Math.min(1, vis.animTimer / 0.26);
+        if (tGhostLid < 1) {
+          const lidEase = 1 - Math.pow(1 - tGhostLid, 3);
+          vis.lidVanish = lidEase;
+          vis.lidGroup.visible = true;
+          vis.lidGroup.position.y = vis.lidBaseY + lidEase * 0.18;
+          vis.lidGroup.scale.setScalar(Math.max(0.001, 1 - lidEase));
+          vis.lidMat.transparent = true;
+          vis.lidMat.opacity = (1 - lidEase) * 0.6;
+          vis.lidRibbonMat.transparent = true;
+          vis.lidRibbonMat.opacity = (1 - lidEase) * 0.6;
+        } else {
+          vis.lidVanish = 1;
+          vis.lidGroup.visible = false;
+        }
         vis.contentRoot.scale.setScalar(0.88);
         vis.contentRoot.position.y = 0.38;
         vis.contentRoot.rotation.y += dt * 0.9;
