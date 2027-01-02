@@ -1,0 +1,80 @@
+/* ============================================================================
+   Pingu-Gambler — "Club Token & Brass" Design Tokens (Fase 23)
+   Tactile, high-contrast club palette: opaque arctic slate, table plate,
+   aged brass, and ivory frost. Zero neon halos or AI rainbow gradients.
+   ============================================================================ */
+
+:root {
+  /* Core Surfaces */
+  --pg-surface: #0d1821;
+  --pg-surface-deep: #081016;
+  --pg-surface-plate: #152430;
+  --pg-surface-plate-hover: #1b2f3e;
+  --pg-surface-muted: #101d28;
+  --pg-surface-veil: rgba(8, 16, 22, 0.84);
+
+  /* Accents & Ink */
+  --pg-brass: #c9973b;
+  --pg-brass-hover: #d6a64c;
+  --pg-brass-deep: #855f1e;
+  --pg-brass-border: #b8944f;
+  --pg-brass-soft: rgba(201, 151, 59, 0.16);
+
+  --pg-ice-border: #4b667a;
+  --pg-ice-divider: #283c4c;
+  --pg-ivory: #e9dfd0;
+  --pg-ink: #0d151c;
+  --pg-text: #e9dfd0;
+  --pg-text-muted: #9eb3c2;
+
+  /* Semantic States (Muted, Non-Fluorescent) */
+  --pg-danger: #8f3b3b;
+  --pg-danger-hover: #a64646;
+  --pg-danger-surface: #241316;
+  --pg-danger-text: #f1d4d4;
+
+  --pg-success: #2f7d64;
+  --pg-success-surface: #122620;
+  --pg-success-text: #d7efe6;
+
+  /* Geometry & Mechanical Relief */
+  --pg-radius: 10px;
+  --pg-radius-sm: 7px;
+  --pg-radius-lg: 14px;
+  --pg-radius-pill: 999px;
+  --pg-border-w: 1.5px;
+
+  --pg-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --pg-bevel-brass: inset 0 1px 0 rgba(255, 245, 220, 0.34);
+  --pg-shadow-btn: 0 3px 0 #081016;
+  --pg-shadow-btn-active: 0 1px 0 #081016;
+  --pg-shadow-brass: 0 3px 0 #7a571b;
+  --pg-shadow-brass-active: 0 1px 0 #7a571b;
+  --pg-shadow-plate: 0 8px 22px rgba(4, 9, 14, 0.56);
+
+  /* Touch Ergonomics & Safe Areas */
+  --pg-tap-min: 44px;
+  --pg-tap-primary: 48px;
+  --pg-safe-top: env(safe-area-inset-top, 0px);
+  --pg-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --pg-safe-left: env(safe-area-inset-left, 0px);
+  --pg-safe-right: env(safe-area-inset-right, 0px);
+
+  /* Typography */
+  --pg-font-display: 'Cinzel', Georgia, serif;
+  --pg-font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --pg-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Legacy Variable Harmonization (avoids duplicated overrides) */
+  --bg-midnight: var(--pg-surface-deep);
+  --bg-deep: var(--pg-surface);
+  --frost-white: var(--pg-ivory);
+  --ice-cyan: #a8c4d8;
+  --ice-border: var(--pg-ice-border);
+  --amber-gold: var(--pg-brass);
+  --amber-deep: var(--pg-brass-deep);
+  --amber-glow: transparent;
+  --crimson: var(--pg-danger);
+  --emerald: var(--pg-success);
+  --surface-glass: var(--pg-surface);
+}

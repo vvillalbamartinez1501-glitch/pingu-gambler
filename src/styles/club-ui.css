@@ -1,0 +1,1368 @@
+/* ============================================================================
+   Pingu-Gambler — "Club Token & Brass" Unified UI System & Mobile Ergonomics
+   Centralizes surfaces, 3-tier mechanical buttons, tabular numbers,
+   collapsible mobile utility menus, scroll-snap chip strips, and safe areas.
+   ============================================================================ */
+
+/* ===== Global Viewport & Touch Safety ===== */
+html,
+body,
+#app {
+  width: 100%;
+  height: 100dvh;
+  max-width: 100vw;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--pg-surface-deep);
+  color: var(--pg-text);
+  font-family: var(--pg-font-sans);
+  touch-action: manipulation;
+}
+
+.poker-overlay,
+.explore-hud,
+.fp-poker-hud,
+.slots-hud-shell,
+.poker-hud-shell {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+button,
+input,
+select,
+summary {
+  touch-action: manipulation;
+  font-family: var(--pg-font-sans);
+}
+
+button:focus-visible,
+summary:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--pg-brass-border);
+  outline-offset: 2px;
+}
+
+/* ===== Tabular Numerals Across All Counters & Readouts ===== */
+.wins-pill,
+.self-chips,
+.tag-chips,
+.tag-win,
+.pot-value,
+.slots-balance,
+.slots-bet-readout,
+.slots-bet-value,
+.rl-bet-total,
+.rl-chip-btn,
+.rl-hist-dot,
+.pl-hist-pill,
+.fr-hist-pill,
+.fr-mult-pill,
+.dice-metric strong,
+.dice-hist-pill,
+.dice-scale-ticks,
+.mines-bet-val,
+.mines-stat-val,
+.mines-hist-pill,
+.boxes-bet-val,
+.boxes-stat-val,
+.boxes-hist-chip,
+.gd-bet-val,
+.gd-hist-pill,
+.gd-ring-mult,
+.scratch-tier-price,
+.scratch-progress-pct,
+.dolphin-mult-value,
+.dolphin-hist-pill,
+.dolphin-num-input,
+.raise-readout,
+.btn-raise-amount,
+.bj-score-val,
+.shared-turn-countdown,
+.npc-count-badge,
+.mp-shared-value,
+.mp-tx-after,
+.mp-lb-chips,
+.mp-diag-meta,
+.mp-room-code-val {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== Shared Surfaces (Opaque Arctic Slate & Table Plates) ===== */
+.brand-pill,
+.wins-pill,
+.pot-banner,
+.slots-status-banner,
+.self-summary-pill,
+.bj-score-pill,
+.rival-tag,
+.controls-hint-pill,
+.rl-hover-pill,
+.fr-mult-pill,
+.mines-banner,
+.boxes-banner,
+.gd-banner,
+.scratch-banner,
+.dolphin-status-banner,
+.dolphin-history-strip,
+.dolphin-multiplier-box,
+.shared-table-badge,
+.shared-bj-seat-pill {
+  background: var(--pg-surface) !important;
+  background-image: none !important;
+  border: 1.5px solid var(--pg-ice-border) !important;
+  box-shadow: var(--pg-bevel), 0 4px 12px rgba(4, 9, 14, 0.45) !important;
+  color: var(--pg-ivory);
+}
+
+.brand-pill {
+  border-radius: var(--pg-radius);
+  padding: 6px 12px 6px 8px;
+}
+
+.brand-crest {
+  background: var(--pg-surface-plate) !important;
+  background-image: none !important;
+  border: 1px solid var(--pg-brass-border) !important;
+  color: var(--pg-brass) !important;
+  border-radius: var(--pg-radius-sm) !important;
+}
+
+.brand-title {
+  color: var(--pg-ivory) !important;
+  letter-spacing: 0.08em !important;
+}
+
+.brand-sub {
+  color: var(--pg-text-muted) !important;
+}
+
+.wins-pill {
+  border-color: var(--pg-brass-border) !important;
+  border-radius: var(--pg-radius);
+  color: var(--pg-ivory) !important;
+  font-weight: 700;
+  min-height: 38px;
+  padding: 6px 12px;
+}
+
+.wins-pill.is-shared-pot {
+  border-color: var(--pg-brass) !important;
+  background: #1a241d !important;
+}
+
+.pot-banner,
+.self-summary-pill,
+.bj-score-pill.is-player,
+.shared-your-turn-pill {
+  border-color: var(--pg-brass-border) !important;
+}
+
+.shared-your-turn-pill {
+  background: var(--pg-surface-plate) !important;
+  color: var(--pg-ivory) !important;
+  border: 1.5px solid var(--pg-brass) !important;
+  border-radius: var(--pg-radius-sm);
+}
+
+.shared-turn-countdown {
+  background: var(--pg-brass) !important;
+  color: var(--pg-ink) !important;
+  border-radius: var(--pg-radius-sm);
+}
+
+.rival-tag {
+  border-radius: var(--pg-radius);
+}
+
+.rival-tag.is-active,
+.rival-tag.is-winner {
+  border-color: var(--pg-brass) !important;
+  box-shadow: var(--pg-bevel), 0 0 0 1px var(--pg-brass), 0 6px 16px rgba(4, 9, 14, 0.55) !important;
+}
+
+.tag-dealer,
+.tag-win {
+  background: var(--pg-brass) !important;
+  background-image: none !important;
+  color: var(--pg-ink) !important;
+}
+
+/* Status banner tone accents — crisp border only, no neon glow */
+.slots-status-banner.tier-jackpot,
+.mines-banner.tone-win,
+.boxes-banner.tone-win,
+.gd-banner.tone-win,
+.scratch-banner.tier-win,
+.scratch-banner.tier-jackpot,
+.dolphin-status-banner.tier-win {
+  border-color: var(--pg-brass) !important;
+  color: var(--pg-ivory) !important;
+}
+
+.mines-banner.tone-lose,
+.boxes-banner.tone-lose,
+.gd-banner.tone-lose,
+.dice-banner-lose,
+.dolphin-status-banner.tier-lose {
+  border-color: var(--pg-danger) !important;
+  background: var(--pg-danger-surface) !important;
+  color: var(--pg-danger-text) !important;
+}
+
+/* Dock Plates */
+.betting-dock,
+.fp-betting-dock {
+  background: transparent !important;
+  background-image: none !important;
+  padding: 6px max(12px, var(--pg-safe-right)) max(12px, var(--pg-safe-bottom)) max(12px, var(--pg-safe-left));
+}
+
+.dock-inner,
+.mines-dock,
+.boxes-dock,
+.gd-dock,
+.scratch-shop-panel,
+.scratch-active-bar,
+.dolphin-controls-card,
+.dice-prob-card {
+  background: var(--pg-surface) !important;
+  background-image: none !important;
+  border: 1.5px solid var(--pg-ice-border) !important;
+  border-radius: var(--pg-radius-lg) !important;
+  box-shadow: var(--pg-bevel), var(--pg-shadow-plate) !important;
+  color: var(--pg-ivory);
+}
+
+/* Interact Prompts (Explore Mode) */
+.interact-prompt {
+  background: var(--pg-surface) !important;
+  background-image: none !important;
+  border: 1.5px solid var(--pg-brass-border) !important;
+  border-radius: var(--pg-radius) !important;
+  color: var(--pg-ivory) !important;
+  min-height: var(--pg-tap-primary);
+  box-shadow: var(--pg-bevel), var(--pg-shadow-btn), 0 8px 18px rgba(4, 9, 14, 0.55) !important;
+  animation: none !important;
+  transition: transform 0.1s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.interact-prompt:hover {
+  transform: none;
+  background: var(--pg-surface-plate) !important;
+  border-color: var(--pg-brass) !important;
+}
+
+.interact-prompt:active {
+  transform: translateY(2px);
+  box-shadow: var(--pg-bevel), var(--pg-shadow-btn-active) !important;
+}
+
+.interact-prompt.chair-prompt.is-kick {
+  border-color: var(--pg-danger) !important;
+  background: var(--pg-danger-surface) !important;
+  color: var(--pg-danger-text) !important;
+}
+
+.interact-prompt kbd,
+.controls-hint-pill kbd,
+.standup-btn kbd,
+.btn kbd,
+.btn-primary kbd {
+  background: var(--pg-surface-deep) !important;
+  border: 1px solid var(--pg-ice-border) !important;
+  color: var(--pg-ivory) !important;
+  border-radius: 5px;
+  font-family: var(--pg-font-mono);
+}
+
+.btn-gold kbd,
+.btn-primary kbd,
+.pg-btn-primary kbd {
+  background: rgba(13, 21, 28, 0.2) !important;
+  border-color: rgba(13, 21, 28, 0.35) !important;
+  color: var(--pg-ink) !important;
+}
+
+/* ============================================================================
+   3-Variant Mechanical Button Hierarchy
+   1. Primary (Brass Plate): Action / Bet / Spin / Cash Out
+   2. Secondary (Slate Plate): Controls / Utility / Presets / Step
+   3. Danger (Garnet Edge): Fold / Stand Up / Kick / Stop / Leave
+   ============================================================================ */
+
+/* Shared Mechanical Base */
+.pg-btn,
+.btn,
+.btn-primary,
+.btn-gold,
+.btn-call,
+.btn-fold,
+.btn-secondary,
+.btn-xs,
+.btn-bet-step,
+.slot-step-btn,
+.btn-chip-preset,
+.btn-chip-sm,
+.icon-btn,
+.standup-btn,
+.stand-up-btn,
+.hud-btn,
+.mp-room-pill-btn,
+.quality-pill-btn,
+.shared-bots-toggle,
+.pl-seg-btn,
+.boxes-pill-btn,
+.dice-cond-btn,
+.dice-qbtn,
+.dice-auto-btn,
+.dolphin-quick-btn,
+.dolphin-primary-btn,
+.gd-wind-pill,
+.npc-seat-btn,
+.mp-primary-btn,
+.mp-secondary-btn,
+.mp-danger-btn,
+.mp-mini-action,
+.mp-mode-btn,
+.mp-preset-chip,
+.mp-chip-preset,
+.mp-toggle-btn,
+.mp-sim-play-btn,
+.mp-close-btn,
+.pg-menu-toggle {
+  background-image: none !important;
+  border-radius: var(--pg-radius) !important;
+  font-family: var(--pg-font-sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.pg-btn:disabled,
+.btn:disabled,
+.btn-primary:disabled,
+.btn-gold:disabled,
+.btn-call:disabled,
+.btn-fold:disabled,
+.btn-secondary:disabled,
+.btn-bet-step:disabled,
+.slot-step-btn:disabled,
+.btn-chip-preset:disabled,
+.btn-chip-sm:disabled,
+.standup-btn:disabled,
+.stand-up-btn:disabled,
+.dolphin-primary-btn:disabled,
+.dice-qbtn:disabled,
+.dice-cond-btn:disabled,
+.dice-auto-btn:disabled,
+.pl-seg-btn:disabled,
+.boxes-pill-btn:disabled,
+.dolphin-quick-btn:disabled {
+  opacity: 0.46 !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+/* --- VARIANT 1: PRIMARY (Warm Brass Plate) --- */
+.pg-btn-primary,
+.btn-gold,
+.btn-primary,
+.mp-primary-btn,
+.dolphin-primary-btn.is-bet,
+.dolphin-primary-btn.is-cashout,
+.mines-primary-btn,
+.mines-cashout-btn,
+.boxes-start-btn,
+.boxes-cashout-btn,
+.scratch-buy-btn,
+.scratch-reveal-btn,
+.slots-spin-btn,
+.dice-roll-btn {
+  min-height: var(--pg-tap-primary);
+  padding: 10px 18px;
+  background: var(--pg-brass) !important;
+  color: var(--pg-ink) !important;
+  border: var(--pg-border-w) solid var(--pg-brass-border) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em;
+  box-shadow: var(--pg-bevel-brass), var(--pg-shadow-brass), 0 4px 10px rgba(4, 9, 14, 0.35) !important;
+}
+
+.pg-btn-primary:hover:not(:disabled),
+.btn-gold:hover:not(:disabled),
+.btn-primary:hover:not(:disabled),
+.mp-primary-btn:hover:not(:disabled),
+.dolphin-primary-btn.is-bet:hover:not(:disabled),
+.dolphin-primary-btn.is-cashout:hover:not(:disabled) {
+  background: var(--pg-brass-hover) !important;
+  transform: none;
+  filter: none;
+}
+
+.pg-btn-primary:active:not(:disabled),
+.btn-gold:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.mp-primary-btn:active:not(:disabled),
+.dolphin-primary-btn.is-bet:active:not(:disabled),
+.dolphin-primary-btn.is-cashout:active:not(:disabled) {
+  transform: translateY(2px) !important;
+  box-shadow: var(--pg-bevel-brass), var(--pg-shadow-brass-active) !important;
+}
+
+/* --- VARIANT 2: SECONDARY (Arctic Slate Plate) --- */
+.pg-btn-secondary,
+.btn-call,
+.btn-secondary,
+.btn-xs,
+.btn-bet-step,
+.slot-step-btn,
+.btn-chip-preset,
+.btn-chip-sm,
+.icon-btn,
+.hud-btn,
+.mp-room-pill-btn,
+.quality-pill-btn,
+.shared-bots-toggle,
+.npc-seats-trigger,
+.pl-seg-btn,
+.boxes-pill-btn,
+.dice-cond-btn,
+.dice-qbtn,
+.dice-auto-btn,
+.dolphin-quick-btn,
+.dolphin-primary-btn.is-spectate,
+.dolphin-primary-btn.is-cashed,
+.gd-wind-pill,
+.npc-seat-btn.is-call,
+.mp-secondary-btn,
+.mp-mini-action,
+.mp-mode-btn,
+.mp-preset-chip,
+.mp-chip-preset,
+.mp-toggle-btn,
+.mp-sim-play-btn,
+.mp-close-btn,
+.pg-menu-toggle {
+  background: var(--pg-surface-plate) !important;
+  color: var(--pg-ivory) !important;
+  border: var(--pg-border-w) solid var(--pg-ice-border) !important;
+  box-shadow: var(--pg-bevel), var(--pg-shadow-btn) !important;
+}
+
+.btn-call,
+.btn-secondary,
+.mp-secondary-btn,
+.dice-auto-btn {
+  min-height: var(--pg-tap-min);
+}
+
+.icon-btn,
+.mp-close-btn,
+.pg-menu-toggle {
+  min-width: var(--pg-tap-min);
+  min-height: var(--pg-tap-min);
+  width: var(--pg-tap-min);
+  height: var(--pg-tap-min);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+
+.btn-bet-step,
+.slot-step-btn {
+  min-width: var(--pg-tap-min);
+  min-height: var(--pg-tap-min);
+  display: inline-grid;
+  place-items: center;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.pg-btn-secondary:hover:not(:disabled),
+.btn-call:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.btn-xs:hover:not(:disabled),
+.btn-bet-step:hover:not(:disabled),
+.slot-step-btn:hover:not(:disabled),
+.btn-chip-preset:hover:not(:disabled),
+.btn-chip-sm:hover:not(:disabled),
+.icon-btn:hover:not(:disabled),
+.hud-btn:hover:not(:disabled),
+.mp-room-pill-btn:hover:not(:disabled),
+.quality-pill-btn:hover:not(:disabled),
+.shared-bots-toggle:hover:not(:disabled),
+.npc-seats-trigger:hover:not(:disabled),
+.pl-seg-btn:hover:not(:disabled),
+.boxes-pill-btn:hover:not(:disabled),
+.dice-cond-btn:hover:not(:disabled),
+.dice-qbtn:hover:not(:disabled),
+.dice-auto-btn:hover:not(:disabled),
+.dolphin-quick-btn:hover:not(:disabled),
+.gd-wind-pill:hover:not(:disabled),
+.mp-secondary-btn:hover:not(:disabled),
+.mp-mini-action:hover:not(:disabled),
+.mp-mode-btn:hover:not(:disabled),
+.mp-preset-chip:hover:not(:disabled),
+.mp-chip-preset:hover:not(:disabled),
+.mp-toggle-btn:hover:not(:disabled),
+.mp-close-btn:hover:not(:disabled),
+.pg-menu-toggle:hover:not(:disabled) {
+  background: var(--pg-surface-plate-hover) !important;
+  border-color: var(--pg-brass-border) !important;
+  color: var(--pg-ivory) !important;
+  transform: none;
+  filter: none;
+}
+
+.pg-btn-secondary:active:not(:disabled),
+.btn-call:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-xs:active:not(:disabled),
+.btn-bet-step:active:not(:disabled),
+.slot-step-btn:active:not(:disabled),
+.btn-chip-preset:active:not(:disabled),
+.btn-chip-sm:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.hud-btn:active:not(:disabled),
+.mp-room-pill-btn:active:not(:disabled),
+.quality-pill-btn:active:not(:disabled),
+.shared-bots-toggle:active:not(:disabled),
+.npc-seats-trigger:active:not(:disabled),
+.pl-seg-btn:active:not(:disabled),
+.boxes-pill-btn:active:not(:disabled),
+.dice-cond-btn:active:not(:disabled),
+.dice-qbtn:active:not(:disabled),
+.dice-auto-btn:active:not(:disabled),
+.dolphin-quick-btn:active:not(:disabled),
+.gd-wind-pill:active:not(:disabled),
+.mp-secondary-btn:active:not(:disabled),
+.mp-mini-action:active:not(:disabled),
+.mp-mode-btn:active:not(:disabled),
+.mp-preset-chip:active:not(:disabled),
+.mp-chip-preset:active:not(:disabled),
+.mp-toggle-btn:active:not(:disabled),
+.mp-close-btn:active:not(:disabled),
+.pg-menu-toggle:active:not(:disabled) {
+  transform: translateY(2px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--pg-shadow-btn-active) !important;
+}
+
+/* Selected / Active Secondary Controls (Brass Frame) */
+.pl-seg-btn.is-active,
+.boxes-pill-btn.is-active,
+.btn-chip-sm.is-active,
+.btn-chip-preset.is-active,
+.dice-cond-btn.is-active,
+.dolphin-quick-btn.is-active,
+.gd-wind-pill.is-on,
+.mp-mode-btn.is-selected,
+.mp-preset-chip.is-selected,
+.mp-chip-preset.is-selected,
+.mp-toggle-btn.is-on,
+.npc-seats-trigger.is-active,
+.slots-guide-btn.is-active,
+.scratch-tier-card.is-selected {
+  background: #1f2e3b !important;
+  border-color: var(--pg-brass) !important;
+  color: var(--pg-ivory) !important;
+  box-shadow: var(--pg-bevel), inset 0 0 0 1px var(--pg-brass), var(--pg-shadow-btn) !important;
+}
+
+/* --- VARIANT 3: DANGER / EXIT (Garnet / Muted Crimson Edge) --- */
+.pg-btn-danger,
+.btn-fold,
+.standup-btn,
+.stand-up-btn,
+#dc-standup-btn,
+.mp-danger-btn,
+.npc-seat-btn.is-kick,
+.npc-bulk-btn.is-danger,
+.dice-auto-btn.is-running,
+.dolphin-primary-btn.is-crashed {
+  min-height: var(--pg-tap-min);
+  background: var(--pg-danger-surface) !important;
+  color: var(--pg-danger-text) !important;
+  border: var(--pg-border-w) solid var(--pg-danger) !important;
+  box-shadow: var(--pg-bevel), var(--pg-shadow-btn) !important;
+}
+
+/* Keep non-exit buttons that reuse .standup-btn styled as secondary */
+.standup-btn.npc-seats-trigger,
+.standup-btn.slots-guide-btn,
+.standup-btn[data-rl-action="toggle-view"] {
+  background: var(--pg-surface-plate) !important;
+  color: var(--pg-ivory) !important;
+  border-color: var(--pg-ice-border) !important;
+}
+
+.pg-btn-danger:hover:not(:disabled),
+.btn-fold:hover:not(:disabled),
+.standup-btn:hover:not(:disabled),
+.stand-up-btn:hover:not(:disabled),
+#dc-standup-btn:hover:not(:disabled),
+.mp-danger-btn:hover:not(:disabled),
+.npc-seat-btn.is-kick:hover:not(:disabled),
+.npc-bulk-btn.is-danger:hover:not(:disabled),
+.dice-auto-btn.is-running:hover:not(:disabled) {
+  background: #30181c !important;
+  border-color: var(--pg-danger-hover) !important;
+  transform: none;
+  filter: none;
+}
+
+.pg-btn-danger:active:not(:disabled),
+.btn-fold:active:not(:disabled),
+.standup-btn:active:not(:disabled),
+.stand-up-btn:active:not(:disabled),
+#dc-standup-btn:active:not(:disabled),
+.mp-danger-btn:active:not(:disabled),
+.npc-seat-btn.is-kick:active:not(:disabled),
+.npc-bulk-btn.is-danger:active:not(:disabled),
+.dice-auto-btn.is-running:active:not(:disabled) {
+  transform: translateY(2px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--pg-shadow-btn-active) !important;
+}
+
+/* ===== Physical Roulette Chips (Club Token Style) ===== */
+.rl-chip-btn {
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50% !important;
+  border: 2px dashed rgba(233, 223, 208, 0.45) !important;
+  box-shadow: inset 0 0 0 3px rgba(8, 16, 22, 0.35), 0 3px 0 #081016 !important;
+  font-weight: 800;
+  font-size: 0.78rem;
+  color: var(--pg-ivory);
+  background-image: none !important;
+  flex-shrink: 0;
+  scroll-snap-align: start;
+}
+
+.rl-chip-btn.chip-v1 { background-color: #3d4f5c !important; }
+.rl-chip-btn.chip-v5 { background-color: #7d2f2f !important; }
+.rl-chip-btn.chip-v25 { background-color: #25614d !important; }
+.rl-chip-btn.chip-v50 { background-color: #2a4d75 !important; }
+.rl-chip-btn.chip-v100 { background-color: #1c242b !important; border-color: var(--pg-brass-border) !important; color: var(--pg-brass) !important; }
+
+.rl-chip-btn.is-selected {
+  border: 2px solid var(--pg-brass) !important;
+  box-shadow: inset 0 0 0 2px #081016, 0 0 0 2px var(--pg-brass), 0 3px 0 #081016 !important;
+  transform: translateY(-2px);
+}
+
+.rl-chip-btn:active:not(:disabled) {
+  transform: translateY(2px) !important;
+  box-shadow: inset 0 0 0 3px rgba(8, 16, 22, 0.35), 0 1px 0 #081016 !important;
+}
+
+/* ===== Scratch Tier Cards ===== */
+.scratch-tier-card {
+  background: var(--pg-surface-plate) !important;
+  background-image: none !important;
+  border: 1.5px solid var(--pg-ice-border) !important;
+  border-radius: var(--pg-radius) !important;
+  box-shadow: var(--pg-bevel), var(--pg-shadow-btn) !important;
+  color: var(--pg-ivory) !important;
+  min-height: var(--pg-tap-min);
+}
+
+.scratch-tier-card:active:not(.is-disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--pg-bevel), var(--pg-shadow-btn-active) !important;
+}
+
+.scratch-progress-track {
+  background: var(--pg-surface-deep) !important;
+  border: 1px solid var(--pg-ice-border);
+}
+
+.scratch-progress-fill {
+  background: var(--pg-brass) !important;
+  background-image: none !important;
+}
+
+/* ===== Dice Probability Bar & Inputs ===== */
+.dice-zone-win {
+  background: var(--pg-success) !important;
+  background-image: none !important;
+}
+
+.dice-zone-lose {
+  background: var(--pg-danger) !important;
+  background-image: none !important;
+}
+
+.dice-range-input,
+.raise-slider {
+  accent-color: var(--pg-brass);
+  min-height: 32px;
+}
+
+.dolphin-num-input,
+.mp-input,
+.mp-textarea {
+  background: var(--pg-surface-deep) !important;
+  border: 1.5px solid var(--pg-ice-border) !important;
+  border-radius: var(--pg-radius-sm) !important;
+  color: var(--pg-ivory) !important;
+  min-height: 40px;
+}
+
+.dolphin-num-input:focus,
+.mp-input:focus,
+.mp-textarea:focus {
+  border-color: var(--pg-brass-border) !important;
+  outline: none;
+}
+
+.dolphin-countdown-fill {
+  background: var(--pg-brass) !important;
+  background-image: none !important;
+}
+
+/* ===== Unified Modals & Drawers (Club Token & Brass) ===== */
+.modal-backdrop,
+.rules-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: var(--pg-surface-veil) !important;
+  display: grid;
+  place-items: center;
+  padding: max(12px, var(--pg-safe-top)) max(12px, var(--pg-safe-right)) max(12px, var(--pg-safe-bottom)) max(12px, var(--pg-safe-left));
+}
+
+.modal-card,
+.rules-modal,
+.mp-drawer,
+.mp-mini-dock {
+  background: var(--pg-surface) !important;
+  background-image: none !important;
+  border: 1.5px solid var(--pg-brass-border) !important;
+  border-radius: var(--pg-radius-lg) !important;
+  box-shadow: var(--pg-bevel), 0 20px 48px rgba(3, 7, 11, 0.78) !important;
+  color: var(--pg-ivory);
+}
+
+.modal-header,
+.rules-header,
+.mp-drawer-header {
+  border-bottom: 1px solid var(--pg-ice-divider) !important;
+  background: var(--pg-surface-plate) !important;
+}
+
+.modal-header h2,
+.rules-header h2,
+.mp-drawer-title {
+  color: var(--pg-ivory) !important;
+  font-family: var(--pg-font-display);
+  letter-spacing: 0.05em;
+}
+
+.hand-ladder,
+.npc-seat-row,
+.mp-row-spaced {
+  margin-top: 4px;
+}
+
+.mp-section,
+.mp-active-room-card,
+.mp-shared-banner {
+  background: var(--pg-surface-muted) !important;
+  border: 1px solid var(--pg-ice-divider) !important;
+  border-radius: var(--pg-radius) !important;
+}
+
+/* ===== Top HUD Safe Areas & Collapsible Mobile Utility Menu ===== */
+.top-hud {
+  padding: max(8px, var(--pg-safe-top)) max(14px, var(--pg-safe-right)) 6px max(14px, var(--pg-safe-left)) !important;
+  gap: 8px;
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Collapsible Utility Group: inline on desktop, compact corner menu on mobile (< 640px) */
+.pg-util-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pg-menu-toggle {
+  display: none;
+  font-size: 1.15rem;
+  font-weight: 700;
+  position: relative;
+}
+
+.pg-menu-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pg-brass);
+  border: 1.5px solid var(--pg-surface-deep);
+}
+
+.pg-util-panel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Touch Joystick — Club Token & Brass */
+.joystick-base {
+  background: rgba(13, 24, 33, 0.78) !important;
+  border: 1.5px solid var(--pg-ice-border) !important;
+  box-shadow: var(--pg-bevel), 0 6px 16px rgba(4, 9, 14, 0.5) !important;
+}
+
+.joystick-knob {
+  background: var(--pg-brass) !important;
+  background-image: none !important;
+  border: 1.5px solid var(--pg-brass-border) !important;
+  box-shadow: var(--pg-bevel-brass), 0 3px 0 var(--pg-brass-deep) !important;
+}
+
+/* ============================================================================
+   Horizontal Scroll-Snap Strips (Chips, Presets, Quick Bets)
+   ============================================================================ */
+.pg-scroll-strip,
+.rl-chip-selector,
+.rl-utility-btns,
+.mines-count-controls,
+.mines-bet-controls,
+.boxes-pill-row,
+.dolphin-quick-row,
+.dice-quick-bets,
+.quick-bets,
+.gd-bet-controls {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.pg-scroll-strip::-webkit-scrollbar,
+.rl-chip-selector::-webkit-scrollbar,
+.rl-utility-btns::-webkit-scrollbar,
+.mines-count-controls::-webkit-scrollbar,
+.mines-bet-controls::-webkit-scrollbar,
+.boxes-pill-row::-webkit-scrollbar,
+.dolphin-quick-row::-webkit-scrollbar,
+.dice-quick-bets::-webkit-scrollbar,
+.quick-bets::-webkit-scrollbar,
+.gd-bet-controls::-webkit-scrollbar {
+  display: none;
+}
+
+/* ============================================================================
+   Mobile Ergonomics — Portrait (< 640px) — Tested for 375x812 & 390x844
+   ============================================================================ */
+@media (max-width: 640px) {
+  .top-hud {
+    padding: max(6px, var(--pg-safe-top)) max(10px, var(--pg-safe-right)) 4px max(10px, var(--pg-safe-left)) !important;
+    gap: 6px;
+    align-items: center !important;
+  }
+
+  /* Minimize long labels on narrow viewports */
+  .brand-sub,
+  .btn kbd,
+  .btn-primary kbd,
+  .standup-btn kbd,
+  .stand-up-btn kbd,
+  .interact-prompt kbd,
+  .controls-hint-pill,
+  .pg-hide-mobile {
+    display: none !important;
+  }
+
+  .brand-pill {
+    padding: 5px 9px 5px 6px !important;
+    gap: 6px !important;
+    min-width: 0;
+    max-width: 48vw;
+  }
+
+  .brand-title {
+    font-size: 0.72rem !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand-crest {
+    width: 24px !important;
+    height: 24px !important;
+    font-size: 13px !important;
+    flex-shrink: 0;
+  }
+
+  .wins-pill {
+    padding: 4px 9px !important;
+    font-size: 0.78rem !important;
+    min-height: 36px;
+    gap: 4px;
+  }
+
+  /* Compact Exit button on narrow screens */
+  .standup-btn,
+  .stand-up-btn,
+  #dc-standup-btn {
+    padding: 0 10px !important;
+    min-height: var(--pg-tap-min) !important;
+    font-size: 0.76rem !important;
+    white-space: nowrap;
+  }
+
+  /* Collapsible Top-Right Utility Drawer */
+  .pg-menu-toggle {
+    display: inline-grid !important;
+  }
+
+  .pg-util-panel {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 65;
+    min-width: 210px;
+    max-width: calc(100vw - 20px);
+    padding: 10px;
+    border-radius: var(--pg-radius-lg);
+    background: var(--pg-surface);
+    border: 1.5px solid var(--pg-brass-border);
+    box-shadow: var(--pg-bevel), 0 14px 32px rgba(3, 7, 11, 0.82);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .pg-util-group.is-open .pg-util-panel {
+    display: flex;
+  }
+
+  .pg-util-panel > button {
+    width: 100% !important;
+    min-height: var(--pg-tap-min) !important;
+    justify-content: flex-start !important;
+    padding: 8px 12px !important;
+    font-size: 0.84rem !important;
+  }
+
+  .pg-util-panel > .icon-btn {
+    width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+
+  .pg-util-panel > .icon-btn::after {
+    content: attr(title);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--pg-ivory);
+  }
+
+  /* Bottom Docks — Compact, Non-Occluding, Single Primary Row + Scrollable Secondary Strip */
+  .betting-dock,
+  .fp-betting-dock {
+    padding: 4px max(8px, var(--pg-safe-right)) max(8px, var(--pg-safe-bottom)) max(8px, var(--pg-safe-left)) !important;
+    min-height: auto !important;
+  }
+
+  .dock-inner {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 8px 10px !important;
+    gap: 6px !important;
+    border-radius: var(--pg-radius) !important;
+  }
+
+  /* Poker & Blackjack Dock */
+  .dock-controls {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px !important;
+    align-items: stretch;
+  }
+
+  .dock-controls .shared-your-turn-pill {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+
+  .dock-controls .raise-cluster {
+    grid-column: 1 / -1;
+    order: -1;
+    min-width: 0 !important;
+    padding: 0 !important;
+    width: 100%;
+  }
+
+  .dock-controls .quick-bets {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scroll-snap-type: x proximity;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+
+  .dock-controls .btn-chip-preset {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 6px 12px;
+    scroll-snap-align: start;
+  }
+
+  .dock-controls .btn {
+    min-height: var(--pg-tap-primary) !important;
+    padding: 8px 6px !important;
+    font-size: 0.8rem !important;
+    width: 100%;
+  }
+
+  /* Roulette Dock — Keep 3D Felt Clear */
+  .rl-dock-inner {
+    display: grid !important;
+    grid-template-columns: 1fr auto;
+    gap: 6px !important;
+    align-items: center;
+  }
+
+  .rl-chip-selector {
+    grid-column: 1 / -1;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    gap: 8px;
+    padding: 2px 2px 4px;
+    justify-content: flex-start !important;
+  }
+
+  .rl-utility-btns {
+    grid-column: 1 / -1;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+
+  .rl-utility-btns .rl-util {
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding: 6px 11px;
+    scroll-snap-align: start;
+  }
+
+  .rl-stats {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  /* Mines Dock — Keep Bottom Row of 5x5 3D Grid Uncovered */
+  .mines-top-strip {
+    padding: 2px 10px !important;
+    gap: 4px !important;
+  }
+
+  .mines-dock {
+    width: calc(100% - 16px) !important;
+    margin: 0 auto max(8px, var(--pg-safe-bottom)) !important;
+    padding: 8px 10px !important;
+  }
+
+  .mines-config-row {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+  }
+
+  .mines-group {
+    width: 100%;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+  }
+
+  .mines-label {
+    font-size: 0.72rem !important;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .mines-bet-controls,
+  .mines-count-controls {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    gap: 5px;
+    max-width: 100%;
+  }
+
+  .mines-bet-controls .btn-chip-sm,
+  .mines-count-controls .btn-chip-sm {
+    flex: 0 0 auto;
+    min-width: 38px;
+    min-height: 38px;
+    scroll-snap-align: start;
+  }
+
+  .mines-cta-group,
+  .mines-primary-btn {
+    width: 100% !important;
+  }
+
+  .mines-playing-row {
+    flex-direction: column !important;
+    gap: 6px !important;
+  }
+
+  .mines-live-stats {
+    width: 100%;
+    justify-content: space-between !important;
+    gap: 6px !important;
+  }
+
+  .mines-play-actions {
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 6px !important;
+  }
+
+  /* Scratch Dock — Keep 3D Ticket Open for Finger Scratching */
+  .scratch-bottom-dock {
+    padding: 0 max(8px, var(--pg-safe-right)) max(8px, var(--pg-safe-bottom)) max(8px, var(--pg-safe-left)) !important;
+  }
+
+  .scratch-shop-panel,
+  .scratch-active-bar {
+    padding: 8px 10px !important;
+    gap: 8px !important;
+  }
+
+  .scratch-tier-row {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scroll-snap-type: x proximity;
+    gap: 8px !important;
+    padding-bottom: 2px;
+  }
+
+  .scratch-tier-card {
+    flex: 0 0 74% !important;
+    scroll-snap-align: center;
+    padding: 8px 10px !important;
+  }
+
+  .scratch-buy-btn,
+  .scratch-reveal-btn {
+    width: 100% !important;
+  }
+
+  /* Plinko, Fish Run, Slots Docks */
+  .pl-dock-inner,
+  .fr-dock-inner,
+  .slots-dock-inner {
+    flex-wrap: wrap !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+  }
+
+  .pl-dock-inner .slots-spin-btn,
+  .fr-dock-inner .fr-action-cluster,
+  .slots-dock-inner .slots-spin-btn {
+    width: 100% !important;
+    flex: 1 1 100%;
+  }
+
+  .fr-action-cluster {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .fr-action-cluster > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  /* Dice Dock */
+  .dice-bottom-stack {
+    padding: 0 max(8px, var(--pg-safe-right)) max(8px, var(--pg-safe-bottom)) max(8px, var(--pg-safe-left)) !important;
+    gap: 6px !important;
+  }
+
+  .dice-prob-card {
+    padding: 8px 10px !important;
+  }
+
+  .dice-metrics-row {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+  }
+
+  .dice-dock-inner {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  .dice-quick-bets {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    gap: 5px;
+  }
+
+  .dice-roll-btn {
+    width: 100% !important;
+    flex: 1 1 100%;
+  }
+
+  /* Boxes & Golf/Darts Docks */
+  .boxes-dock,
+  .gd-dock {
+    width: calc(100% - 16px) !important;
+    margin: 0 auto max(8px, var(--pg-safe-bottom)) !important;
+    padding: 8px 10px !important;
+  }
+
+  .gd-controls-row {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+  }
+
+  .gd-group {
+    width: 100%;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+  }
+
+  .gd-cta-group,
+  .gd-cta-group button {
+    width: 100% !important;
+  }
+
+  /* Dolphin Crash Dock */
+  .dolphin-bottom-dock {
+    padding: 0 max(8px, var(--pg-safe-right)) max(8px, var(--pg-safe-bottom)) max(8px, var(--pg-safe-left)) !important;
+  }
+
+  .dolphin-controls-card {
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 8px 10px !important;
+    gap: 8px !important;
+  }
+
+  .dolphin-quick-row {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    gap: 6px;
+  }
+
+  .dolphin-quick-btn {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 38px;
+    scroll-snap-align: start;
+  }
+
+  .dolphin-action-col,
+  .dolphin-primary-btn {
+    width: 100% !important;
+  }
+
+  /* Multiplayer Drawer Full-Width Sheet on Mobile */
+  .mp-drawer {
+    width: calc(100vw - 16px) !important;
+    max-width: none !important;
+    right: 8px !important;
+    left: 8px !important;
+    top: max(8px, var(--pg-safe-top)) !important;
+    bottom: max(8px, var(--pg-safe-bottom)) !important;
+    max-height: calc(100dvh - 16px - var(--pg-safe-top) - var(--pg-safe-bottom)) !important;
+  }
+
+  .mp-mini-dock {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: max(8px, var(--pg-safe-bottom)) !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+}
+
+/* ============================================================================
+   Mobile Ergonomics — Landscape (max-height: 520px)
+   ============================================================================ */
+@media (max-height: 520px) {
+  .top-hud {
+    padding: max(4px, var(--pg-safe-top)) max(10px, var(--pg-safe-right)) 2px max(10px, var(--pg-safe-left)) !important;
+  }
+
+  .brand-sub,
+  .mines-top-strip,
+  .gd-top-strip,
+  .scratch-banner-wrap,
+  .dolphin-history-strip {
+    display: none !important;
+  }
+
+  .betting-dock,
+  .fp-betting-dock,
+  .mines-dock,
+  .boxes-dock,
+  .gd-dock,
+  .scratch-bottom-dock,
+  .dolphin-bottom-dock {
+    padding-top: 2px !important;
+    padding-bottom: max(4px, var(--pg-safe-bottom)) !important;
+  }
+
+  .dock-inner,
+  .mines-dock,
+  .boxes-dock,
+  .gd-dock,
+  .dolphin-controls-card {
+    padding: 6px 10px !important;
+    gap: 6px !important;
+  }
+
+  .pg-btn-primary,
+  .btn-gold,
+  .btn-primary,
+  .dolphin-primary-btn {
+    min-height: 40px !important;
+    padding: 6px 14px !important;
+  }
+}
