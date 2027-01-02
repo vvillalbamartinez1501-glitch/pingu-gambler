@@ -1,5 +1,13 @@
 import { getActivityLabel, PlayerActivity } from '../multiplayer/presence';
 import type { NetworkEconomyState } from '../net/protocol';
+import {
+  DEFAULT_PLAYER_PRESET,
+  generateArcticCasinoName,
+  isValidPlayerPreset,
+  loadOrCreatePlayerProfile,
+  MAX_PLAYER_NAME_LENGTH,
+  savePlayerProfile,
+} from '../profile/playerProfile';
 import type { ChibiPenguinPreset } from '../world3d/penguinChibiBuilder';
 
 export type EconomyMode = 'competitive' | 'shared_pot';
@@ -164,12 +172,19 @@ export class EconomyManager {
     const initialLocalBalance =
       savedLocalChips !== null && savedLocalChips > 0 ? savedLocalChips : this.startingChips;
 
+    const storedProfile = this.useStorage ? loadOrCreatePlayerProfile(true) : null;
+    const explicitName = options.localPlayerName?.trim().slice(0, MAX_PLAYER_NAME_LENGTH);
+    const initialLocalName =
+      explicitName || storedProfile?.name || generateArcticCasinoName();
+    const initialLocalPreset =
+      options.localPreset ?? storedProfile?.preset ?? DEFAULT_PLAYER_PRESET;
+
     this.sharedPotBalance = initialLocalBalance;
 
     this.players.set(this.localPlayerId, {
       id: this.localPlayerId,
-      name: options.localPlayerName ?? 'Tú',
-      preset: options.localPreset ?? 'vip_player',
+      name: initialLocalName,
+      preset: initialLocalPreset,
       balance: initialLocalBalance,
       activity: 'roaming',
       isLocal: true,
@@ -199,18 +214,21 @@ export class EconomyManager {
     const local = this.players.get(this.localPlayerId);
     return {
       id: this.localPlayerId,
-      name: local?.name ?? 'Tú',
-      preset: local?.preset ?? 'vip_player',
+      name: local?.name ?? 'PinguAllIn',
+      preset: local?.preset ?? DEFAULT_PLAYER_PRESET,
     };
   }
 
   public setLocalProfile(name: string, preset: ChibiPenguinPreset): void {
     const local = this.players.get(this.localPlayerId);
     if (!local) return;
-    const cleanName = name.trim().slice(0, 18) || 'Tú';
-    if (local.name === cleanName && local.preset === preset) return;
+    const cleanName =
+      name.trim().slice(0, MAX_PLAYER_NAME_LENGTH) || local.name || generateArcticCasinoName();
+    const cleanPreset = isValidPlayerPreset(preset) ? preset : local.preset;
+    if (local.name === cleanName && local.preset === cleanPreset) return;
     local.name = cleanName;
-    local.preset = preset;
+    local.preset = cleanPreset;
+    savePlayerProfile({ name: cleanName, preset: cleanPreset }, this.useStorage);
     this.emit();
   }
 
@@ -272,8 +290,8 @@ export class EconomyManager {
       const key = isMe ? this.localPlayerId : p.id;
       nextPlayers.set(key, {
         id: key,
-        name: p.name,
-        preset: p.preset,
+        name: isMe && localRec ? localRec.name : p.name,
+        preset: isMe && localRec ? localRec.preset : p.preset,
         balance: Math.max(0, Math.floor(p.balance)),
         activity: p.activity,
         isLocal: isMe,
