@@ -36,6 +36,8 @@ export interface ChibiPenguinRig {
   group: THREE.Group;
   bodyPivot: THREE.Group;
   head: THREE.Group;
+  /** Dedicated socket on the head for hats, visors, eyewear & headwear accessories */
+  headAnchor: THREE.Group;
   lowerBeak: THREE.Group;
   eyelidsMesh: THREE.Mesh;
   leftWing: THREE.Group;
@@ -47,6 +49,35 @@ export interface ChibiPenguinRig {
   baseFootY: number;
 }
 
+/**
+ * Safe rotation clamps that keep head accessories clear of neckwear and
+ * prevent flippers from clipping into the fitted coat/vest in any animation pose.
+ */
+export const PENGUIN_RIG_LIMITS = {
+  minHeadPitch: -0.24,
+  maxHeadPitch: 0.24,
+  maxHeadYaw: 0.56,
+  maxHeadRoll: 0.2,
+  minWingOutZ: 0.24,
+  maxWingOutZ: 1.28,
+} as const;
+
+/**
+ * Strictly increasing radial clearances (+epsilon) above TORSO_PROFILE
+ * so stacked garments never interpenetrate or Z-fight.
+ */
+export const GARMENT_LAYER_OFFSETS = {
+  belly: 0.009,
+  shirt: 0.017,
+  coat: 0.027,
+  sweater: 0.026,
+  belt: 0.036,
+  lapel: 0.035,
+  trim: 0.042,
+  neckwear: 0.044,
+  wingShoulder: 0.058,
+} as const;
+
 export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> = {
   dealer: {
     variant: 'gentoo',
@@ -56,7 +87,7 @@ export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> 
     beakColor: 0xf59e0b,
     bodyScale: [1.0, 1.0, 0.96],
     headScale: 1.02,
-    headY: 0.98,
+    headY: 1.035,
   },
   vip_player: {
     variant: 'emperor',
@@ -66,7 +97,7 @@ export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> 
     beakColor: 0xf59e0b,
     bodyScale: [1.0, 1.02, 0.97],
     headScale: 1.03,
-    headY: 1.0,
+    headY: 1.055,
   },
   tophat: {
     variant: 'emperor',
@@ -76,7 +107,7 @@ export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> 
     beakColor: 0xf59e0b,
     bodyScale: [0.98, 1.03, 0.95],
     headScale: 1.01,
-    headY: 1.01,
+    headY: 1.06,
   },
   monocle: {
     variant: 'royal',
@@ -86,7 +117,7 @@ export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> 
     beakColor: 0xf6a619,
     bodyScale: [0.96, 1.01, 0.94],
     headScale: 1.01,
-    headY: 0.99,
+    headY: 1.045,
   },
   sunglasses: {
     variant: 'rockhopper',
@@ -96,7 +127,7 @@ export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> 
     beakColor: 0xf97316,
     bodyScale: [1.03, 0.98, 0.98],
     headScale: 1.04,
-    headY: 0.96,
+    headY: 1.025,
   },
   bowtie: {
     variant: 'gentoo',
@@ -106,7 +137,7 @@ export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> 
     beakColor: 0xf59e0b,
     bodyScale: [1.01, 0.99, 0.96],
     headScale: 1.02,
-    headY: 0.97,
+    headY: 1.03,
   },
   scarf: {
     variant: 'gentoo',
@@ -116,7 +147,7 @@ export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> 
     beakColor: 0xf59e0b,
     bodyScale: [1.0, 0.98, 0.96],
     headScale: 1.03,
-    headY: 0.96,
+    headY: 1.025,
   },
   bartender: {
     variant: 'gentoo',
@@ -126,7 +157,7 @@ export const CHIBI_PRESET_STYLES: Record<ChibiPenguinPreset, ChibiPenguinStyle> 
     beakColor: 0xf59e0b,
     bodyScale: [1.0, 1.0, 0.96],
     headScale: 1.02,
-    headY: 0.98,
+    headY: 1.035,
   },
 };
 
@@ -149,7 +180,7 @@ const TORSO_PROFILE: ReadonlyArray<[number, number]> = [
 ];
 
 /** Linearly interpolates the canonical chibi torso radius at any vertical coordinate y. */
-function torsoRadiusAt(y: number): number {
+export function torsoRadiusAt(y: number): number {
   if (y <= TORSO_PROFILE[0][1]) return TORSO_PROFILE[0][0];
   const last = TORSO_PROFILE[TORSO_PROFILE.length - 1];
   if (y >= last[1]) return last[0];
@@ -167,6 +198,8 @@ function torsoRadiusAt(y: number): number {
 /**
  * Builds a conformal curved shell that hugs TORSO_PROFILE between [yMin, yMax]
  * at radial offset `dr`, spanning angular arc [phiStart, phiStart + phiLength].
+ * Includes every exact intermediate knee vertex from TORSO_PROFILE inside (yMin, yMax)
+ * and compensates for polygonal chord sagitta so the outer shell NEVER dips inside the torso.
  * Note: in Three.js LatheGeometry, phi = 0 points along +Z (front of penguin).
  */
 function createConformalTorsoShell(
@@ -175,14 +208,26 @@ function createConformalTorsoShell(
   dr: number,
   phiStart: number,
   phiLength: number,
-  radialSegments: number,
-  heightSteps = 4
+  radialSegments: number
 ): THREE.BufferGeometry {
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= heightSteps; i++) {
-    const y = yMin + ((yMax - yMin) * i) / heightSteps;
-    pts.push(new THREE.Vector2(Math.max(0.01, torsoRadiusAt(y) + dr), y));
+  // Collect exact profile knees inside [yMin, yMax] so convex bulges (y=0.43, 0.62) never clip through
+  const ys: number[] = [yMin];
+  for (const [, py] of TORSO_PROFILE) {
+    if (py > yMin + 0.008 && py < yMax - 0.008) {
+      ys.push(py);
+    }
   }
+  ys.push(yMax);
+
+  // Compensate angular chord sagitta (r * (sec(dPhi/2) - 1)) so mid-edges stay outside the base lathe
+  const dPhi = phiLength / Math.max(1, radialSegments);
+  const sagittaFactor = 1 / Math.cos(Math.min(Math.PI * 0.45, dPhi * 0.5)) - 1;
+
+  const pts: THREE.Vector2[] = ys.map((y) => {
+    const baseR = torsoRadiusAt(y);
+    const r = Math.max(0.01, baseR + dr + baseR * sagittaFactor);
+    return new THREE.Vector2(r, y);
+  });
   return new THREE.LatheGeometry(pts, radialSegments, phiStart, phiLength);
 }
 
@@ -389,13 +434,12 @@ function addTailoredCoatOrVest(
   // Optional crisp dress shirt front panel sitting flush under the jacket opening
   if (shirtColor !== undefined) {
     const shirt = createConformalTorsoShell(
-      Math.max(yMin, 0.3),
+      Math.max(yMin, 0.28),
       yMax + 0.03,
-      0.011,
+      GARMENT_LAYER_OFFSETS.shirt,
       -openHalfAngle - 0.08,
       (openHalfAngle + 0.08) * 2,
-      5,
-      3
+      6
     );
     bodyParts.push(prepGeoForMerge(shirt, bodyMat, shirtColor));
     shirt.dispose();
@@ -405,22 +449,22 @@ function addTailoredCoatOrVest(
   const coat = createConformalTorsoShell(
     yMin,
     yMax,
-    0.018,
+    GARMENT_LAYER_OFFSETS.coat,
     openHalfAngle,
     Math.PI * 2 - openHalfAngle * 2,
-    10,
-    4
+    12
   );
   bodyParts.push(prepGeoForMerge(coat, bodyMat, coatColor));
   coat.dispose();
 
-  // Optional contrasting satin lapels along the front V-opening
+  // Optional contrasting satin lapels aligned tangent to the torso slope along the front opening
   if (lapelColor !== undefined) {
-    const lapelGeo = new THREE.BoxGeometry(0.042, 0.24, 0.022);
+    const lapelGeo = new THREE.BoxGeometry(0.04, 0.21, 0.018);
     const lapelY = 0.68;
-    const r = torsoRadiusAt(lapelY) + 0.022;
+    const r = torsoRadiusAt(lapelY) + GARMENT_LAYER_OFFSETS.lapel;
+    // Torso slope between y=0.62 (0.315) and y=0.78 (0.255) tilts inward toward the neck (+0.34 rad)
     for (const side of [-1, 1]) {
-      const ang = side * (openHalfAngle - 0.04);
+      const ang = side * (openHalfAngle - 0.02);
       bodyParts.push(
         prepGeoForMerge(
           lapelGeo,
@@ -428,9 +472,9 @@ function addTailoredCoatOrVest(
             Math.sin(ang) * r * sx,
             lapelY * sy,
             Math.cos(ang) * r * sz,
-            -0.22,
+            -0.34,
             ang,
-            side * 0.14
+            side * 0.1
           ),
           lapelColor
         )
@@ -439,9 +483,16 @@ function addTailoredCoatOrVest(
     lapelGeo.dispose();
   }
 
-  // Optional waist belt / cummerbund hugging torsoRadiusAt(y)
+  // Optional waist belt / cummerbund hugging torsoRadiusAt(y) strictly above the coat shell
   if (beltColor !== undefined || goldBelt) {
-    const belt = createConformalTorsoShell(0.32, 0.41, 0.023, 0, Math.PI * 2, 12, 1);
+    const belt = createConformalTorsoShell(
+      0.32,
+      0.41,
+      GARMENT_LAYER_OFFSETS.belt,
+      0,
+      Math.PI * 2,
+      12
+    );
     if (goldBelt) {
       goldParts.push(prepGeoForMerge(belt, bodyMat));
     } else {
@@ -450,12 +501,12 @@ function addTailoredCoatOrVest(
     belt.dispose();
   }
 
-  // Crisp gold buttons positioned flush on the front midline
+  // Crisp gold buttons positioned cleanly outside the shirt/belly layer
   if (buttonCount > 0) {
-    const btn = new THREE.SphereGeometry(0.018, 5, 4);
+    const btn = new THREE.SphereGeometry(0.017, 5, 4);
     for (let i = 0; i < buttonCount; i++) {
       const by = 0.62 - i * 0.13;
-      const bz = (torsoRadiusAt(by) + 0.022) * sz;
+      const bz = (torsoRadiusAt(by) + GARMENT_LAYER_OFFSETS.trim) * sz;
       goldParts.push(prepGeoForMerge(btn, makeMatrix(0, by * sy, bz)));
     }
     btn.dispose();
@@ -474,11 +525,25 @@ function addArcticSweater(
   sz: number
 ): void {
   const bodyMat = makeMatrix(0, 0, 0, 0, 0, 0, sx, sy, sz);
-  const sweater = createConformalTorsoShell(0.22, 0.85, 0.016, 0, Math.PI * 2, 12, 4);
+  const sweater = createConformalTorsoShell(
+    0.22,
+    0.86,
+    GARMENT_LAYER_OFFSETS.sweater,
+    0,
+    Math.PI * 2,
+    12
+  );
   bodyParts.push(prepGeoForMerge(sweater, bodyMat, sweaterColor));
   sweater.dispose();
 
-  const stripe = createConformalTorsoShell(0.50, 0.61, 0.022, 0, Math.PI * 2, 12, 1);
+  const stripe = createConformalTorsoShell(
+    0.50,
+    0.61,
+    GARMENT_LAYER_OFFSETS.belt,
+    0,
+    Math.PI * 2,
+    12
+  );
   bodyParts.push(prepGeoForMerge(stripe, bodyMat, stripeColor));
   stripe.dispose();
 }
@@ -491,11 +556,11 @@ function addBowtieAtCollar(
   sz: number,
   metallicGold = false
 ): void {
-  const y = 0.84;
-  const z = (torsoRadiusAt(y) + 0.03) * sz;
-  const wing = new THREE.ConeGeometry(0.056, 0.108, 5);
-  const leftMat = makeMatrix(-0.052, y * sy, z, 0, 0, -Math.PI / 2);
-  const rightMat = makeMatrix(0.052, y * sy, z, 0, 0, Math.PI / 2);
+  const y = 0.83;
+  const z = (torsoRadiusAt(y) + GARMENT_LAYER_OFFSETS.neckwear) * sz;
+  const wing = new THREE.ConeGeometry(0.052, 0.102, 5);
+  const leftMat = makeMatrix(-0.05, y * sy, z, 0, 0, -Math.PI / 2);
+  const rightMat = makeMatrix(0.05, y * sy, z, 0, 0, Math.PI / 2);
   if (metallicGold) {
     goldParts.push(prepGeoForMerge(wing, leftMat));
     goldParts.push(prepGeoForMerge(wing, rightMat));
@@ -505,8 +570,8 @@ function addBowtieAtCollar(
   }
   wing.dispose();
 
-  const knot = new THREE.SphereGeometry(0.028, 5, 4);
-  goldParts.push(prepGeoForMerge(knot, makeMatrix(0, y * sy, z + 0.01)));
+  const knot = new THREE.SphereGeometry(0.026, 5, 4);
+  goldParts.push(prepGeoForMerge(knot, makeMatrix(0, y * sy, z + 0.012)));
   knot.dispose();
 }
 
@@ -517,24 +582,24 @@ function addNecktieAtCollar(
   sy: number,
   sz: number
 ): void {
-  const yKnot = 0.83;
-  const zKnot = (torsoRadiusAt(yKnot) + 0.028) * sz;
-  const knot = new THREE.SphereGeometry(0.03, 5, 4);
+  const yKnot = 0.825;
+  const zKnot = (torsoRadiusAt(yKnot) + GARMENT_LAYER_OFFSETS.neckwear) * sz;
+  const knot = new THREE.SphereGeometry(0.028, 5, 4);
   bodyParts.push(prepGeoForMerge(knot, makeMatrix(0, yKnot * sy, zKnot), tieColor));
   knot.dispose();
 
-  const blade = new THREE.ConeGeometry(0.044, 0.22, 4);
+  const blade = new THREE.ConeGeometry(0.042, 0.21, 4);
   const yBlade = 0.70;
-  const zBlade = (torsoRadiusAt(yBlade) + 0.026) * sz;
+  const zBlade = (torsoRadiusAt(yBlade) + GARMENT_LAYER_OFFSETS.trim) * sz;
   bodyParts.push(
-    prepGeoForMerge(blade, makeMatrix(0, yBlade * sy, zBlade, 0.16, 0, Math.PI, 1, 1, 0.35), tieColor)
+    prepGeoForMerge(blade, makeMatrix(0, yBlade * sy, zBlade, -0.32, 0, Math.PI, 1, 1, 0.32), tieColor)
   );
   blade.dispose();
 
-  // Gold tie pin
-  const pin = new THREE.BoxGeometry(0.052, 0.012, 0.014);
+  // Gold tie pin resting cleanly outside the tie blade
+  const pin = new THREE.BoxGeometry(0.05, 0.012, 0.014);
   const yPin = 0.73;
-  const zPin = (torsoRadiusAt(yPin) + 0.034) * sz;
+  const zPin = (torsoRadiusAt(yPin) + GARMENT_LAYER_OFFSETS.neckwear + 0.006) * sz;
   goldParts.push(prepGeoForMerge(pin, makeMatrix(0, yPin * sy, zPin)));
   pin.dispose();
 }
@@ -548,21 +613,29 @@ function addScarfAtNeck(
   sz: number
 ): void {
   const yNeck = 0.855;
-  const rNeck = torsoRadiusAt(yNeck) + 0.02;
-  const ring = new THREE.TorusGeometry(rNeck, 0.048, 6, 12);
+  const rNeck = torsoRadiusAt(yNeck) + GARMENT_LAYER_OFFSETS.neckwear;
+  const ring = new THREE.TorusGeometry(rNeck, 0.044, 6, 12);
   bodyParts.push(
-    prepGeoForMerge(ring, makeMatrix(0, yNeck * sy, 0.005, Math.PI / 2, 0, 0, sx, sz, 1), ringColor)
+    prepGeoForMerge(ring, makeMatrix(0, yNeck * sy, 0.008, Math.PI / 2, 0, 0, sx, sz, 1), ringColor)
   );
   ring.dispose();
 
-  // Fitted scarf tail resting cleanly along the front-right chest curve
+  // Fitted scarf tail resting cleanly along the front-right chest curve above sweater/coat
   const yTail = 0.67;
-  const rTail = torsoRadiusAt(yTail) + 0.03;
-  const tail = new THREE.BoxGeometry(0.095, 0.24, 0.036);
+  const rTail = torsoRadiusAt(yTail) + GARMENT_LAYER_OFFSETS.neckwear + 0.004;
+  const ang = 0.32;
+  const tail = new THREE.BoxGeometry(0.09, 0.22, 0.032);
   bodyParts.push(
     prepGeoForMerge(
       tail,
-      makeMatrix(0.115 * sx, yTail * sy, rTail * sz * 0.94, -0.22, 0.28, -0.14),
+      makeMatrix(
+        Math.sin(ang) * rTail * sx,
+        yTail * sy,
+        Math.cos(ang) * rTail * sz,
+        -0.34,
+        ang,
+        -0.1
+      ),
       tailColor
     )
   );
@@ -576,15 +649,15 @@ function addFurCollar(
   sy: number,
   sz: number
 ): void {
-  const y = 0.84;
-  const r = torsoRadiusAt(y) + 0.024;
-  const puff = new THREE.SphereGeometry(0.054, 5, 4);
+  const y = 0.85;
+  const r = torsoRadiusAt(y) + GARMENT_LAYER_OFFSETS.neckwear;
+  const puff = new THREE.SphereGeometry(0.05, 5, 4);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     bodyParts.push(
       prepGeoForMerge(
         puff,
-        makeMatrix(Math.sin(a) * r * sx, y * sy, Math.cos(a) * r * sz, 0, 0, 0, 1.15, 0.82, 1.0),
+        makeMatrix(Math.sin(a) * r * sx, y * sy, Math.cos(a) * r * sz, 0, 0, 0, 1.12, 0.82, 1.0),
         collarColor
       )
     );
@@ -665,10 +738,20 @@ function getCachedPresetGeos(
   bodyParts.push(prepGeoForMerge(torsoSrc, bodyMat, featherColor));
   torsoSrc.dispose();
 
-  // Conformal cream belly patch that hugs TORSO_PROFILE flush (+0.006 radial offset)
-  const bellySrc = createConformalTorsoShell(0.14, 0.87, 0.006, -0.78, 1.56, 7, 4);
-  bodyParts.push(prepGeoForMerge(bellySrc, bodyMat, style.bellyColor));
-  bellySrc.dispose();
+  // Conformal cream belly patch that hugs TORSO_PROFILE flush (+belly offset).
+  // Omitted under full wrap-around knit sweaters (scarf) to save triangles and prevent hidden overlap.
+  if (preset !== 'scarf') {
+    const bellySrc = createConformalTorsoShell(
+      0.14,
+      0.87,
+      GARMENT_LAYER_OFFSETS.belly,
+      -0.78,
+      1.56,
+      8
+    );
+    bodyParts.push(prepGeoForMerge(bellySrc, bodyMat, style.bellyColor));
+    bellySrc.dispose();
+  }
 
   const tailSrc = new THREE.ConeGeometry(0.082, 0.13, 5);
   bodyParts.push(
@@ -778,11 +861,22 @@ function getCachedPresetGeos(
     });
     addNecktieAtCollar(bodyParts, bodyGoldParts, 0xd97706, sy, sz);
 
-    // Subtle pocket-watch chain arc on right hip
-    const chain = new THREE.TorusGeometry(0.065, 0.008, 4, 8, Math.PI);
-    const rChain = torsoRadiusAt(0.46) + 0.025;
+    // Subtle pocket-watch chain arc on right hip strictly outside the coat shell
+    const chain = new THREE.TorusGeometry(0.062, 0.008, 4, 8, Math.PI);
+    const rChain = torsoRadiusAt(0.46) + GARMENT_LAYER_OFFSETS.trim;
+    const chainAng = 0.34;
     bodyGoldParts.push(
-      prepGeoForMerge(chain, makeMatrix(0.11 * sx, 0.48 * sy, rChain * sz * 0.94, 0, 0.3, Math.PI))
+      prepGeoForMerge(
+        chain,
+        makeMatrix(
+          Math.sin(chainAng) * rChain * sx,
+          0.48 * sy,
+          Math.cos(chainAng) * rChain * sz,
+          0,
+          chainAng,
+          Math.PI
+        )
+      )
     );
     chain.dispose();
   } else if (preset === 'monocle') {
@@ -812,10 +906,10 @@ function getCachedPresetGeos(
     });
     addFurCollar(bodyParts, 0xf1f5f9, sx, sy, sz);
 
-    // Pearl necklace fitted right below the collar
-    const pearl = new THREE.SphereGeometry(0.02, 4, 4);
-    const yP = 0.78;
-    const rP = torsoRadiusAt(yP) + 0.024;
+    // Pearl necklace fitted cleanly outside the shirt/coat below the fur collar
+    const pearl = new THREE.SphereGeometry(0.019, 4, 4);
+    const yP = 0.77;
+    const rP = torsoRadiusAt(yP) + GARMENT_LAYER_OFFSETS.trim;
     for (let i = -2; i <= 2; i++) {
       const a = i * 0.24;
       bodyParts.push(
@@ -942,11 +1036,15 @@ export class PenguinChibiBuilder {
       bodyPivot.add(bodyGold);
     }
 
-    // 2. Head group
+    // 2. Head group + dedicated headAnchor socket for headwear/eyewear accessories
     const head = new THREE.Group();
     head.position.set(0, style.headY, 0.015);
     head.scale.setScalar(style.headScale);
     bodyPivot.add(head);
+
+    const headAnchor = new THREE.Group();
+    headAnchor.name = 'HeadAccessoryAnchor';
+    head.add(headAnchor);
 
     const headMesh = new THREE.Mesh(geos.headGeo, mats.vinylBody);
     headMesh.castShadow = castShadow;
@@ -958,26 +1056,26 @@ export class PenguinChibiBuilder {
     freezeStaticObject(eyesMesh);
     head.add(eyesMesh);
 
-    // Optional head accessory layers
+    // Optional head accessory layers mounted on headAnchor
     if (geos.headGoldGeo) {
       const goldMesh = new THREE.Mesh(geos.headGoldGeo, mats.gold);
       freezeStaticObject(goldMesh);
-      head.add(goldMesh);
+      headAnchor.add(goldMesh);
     }
     if (geos.headGlassGeo) {
       const glassMesh = new THREE.Mesh(geos.headGlassGeo, mats.iceLens);
       freezeStaticObject(glassMesh);
-      head.add(glassMesh);
+      headAnchor.add(glassMesh);
     }
     if (geos.headVisorGeo) {
       const visorMesh = new THREE.Mesh(geos.headVisorGeo, mats.casinoVisor);
       freezeStaticObject(visorMesh);
-      head.add(visorMesh);
+      headAnchor.add(visorMesh);
     }
     if (geos.headDarkLensGeo) {
       const lensMesh = new THREE.Mesh(geos.headDarkLensGeo, mats.darkLens);
       freezeStaticObject(lensMesh);
-      head.add(lensMesh);
+      headAnchor.add(lensMesh);
     }
 
     // Eyelids for micro-blinking & sleepy/folded expressions
@@ -994,29 +1092,29 @@ export class PenguinChibiBuilder {
     lowerBeak.add(lowerBeakMesh);
     head.add(lowerBeak);
 
-    // 3. Short stubby rounded flippers fitted snugly to the slimmer torso shoulder
-    const shoulderY = 0.72;
-    const wingX = (torsoRadiusAt(shoulderY) + 0.03) * style.bodyScale[0];
+    // 3. Short stubby rounded flippers fitted outside the tailored coat/sweater shoulder clearance
+    const shoulderY = 0.73;
+    const wingX = (torsoRadiusAt(shoulderY) + GARMENT_LAYER_OFFSETS.wingShoulder) * style.bodyScale[0];
     const wingY = shoulderY * style.bodyScale[1];
 
     const leftWing = new THREE.Group();
     leftWing.position.set(-wingX, wingY, 0.02);
     const lwMesh = new THREE.Mesh(prims.wingGeo, matFeathers);
-    lwMesh.position.set(-0.022, -0.14, 0);
+    lwMesh.position.set(-0.032, -0.135, 0.008);
     lwMesh.castShadow = castShadow;
     freezeStaticObject(lwMesh);
     leftWing.add(lwMesh);
-    leftWing.rotation.z = 0.24;
+    leftWing.rotation.z = 0.28;
     bodyPivot.add(leftWing);
 
     const rightWing = new THREE.Group();
     rightWing.position.set(wingX, wingY, 0.02);
     const rwMesh = new THREE.Mesh(prims.wingGeo, matFeathers);
-    rwMesh.position.set(0.022, -0.14, 0);
+    rwMesh.position.set(0.032, -0.135, 0.008);
     rwMesh.castShadow = castShadow;
     freezeStaticObject(rwMesh);
     rightWing.add(rwMesh);
-    rightWing.rotation.z = -0.24;
+    rightWing.rotation.z = -0.28;
     bodyPivot.add(rightWing);
 
     if (preset === 'bartender') {
@@ -1051,6 +1149,7 @@ export class PenguinChibiBuilder {
       group,
       bodyPivot,
       head,
+      headAnchor,
       lowerBeak,
       eyelidsMesh,
       leftWing,
