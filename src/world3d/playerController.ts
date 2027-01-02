@@ -381,8 +381,8 @@ export class PlayerController {
         1 - stepBounce * 0.025
       );
       this.rig.head.rotation.z = -sway * 0.06;
-      this.rig.leftWing.rotation.z = 0.28 + sway * 0.26;
-      this.rig.rightWing.rotation.z = -0.28 + sway * 0.26;
+      this.rig.leftWing.rotation.z = 0.38 + sway * 0.14;
+      this.rig.rightWing.rotation.z = -0.38 + sway * 0.14;
       this.rig.leftFoot.position.y = this.rig.baseFootY + Math.max(0, sway) * 0.065;
       this.rig.rightFoot.position.y = this.rig.baseFootY + Math.max(0, -sway) * 0.065;
 
@@ -403,8 +403,8 @@ export class PlayerController {
         1 - breath * 0.008
       );
       this.rig.head.rotation.z *= Math.max(0, 1 - dt * 10);
-      this.rig.leftWing.rotation.z = 0.26;
-      this.rig.rightWing.rotation.z = -0.26;
+      this.rig.leftWing.rotation.z = 0.28;
+      this.rig.rightWing.rotation.z = -0.28;
       this.rig.leftFoot.position.y = this.rig.baseFootY;
       this.rig.rightFoot.position.y = this.rig.baseFootY;
     }

@@ -3,6 +3,7 @@ import { PenguinAccessory } from '../poker/types';
 import {
   ChibiPenguinPreset,
   ChibiPenguinRig,
+  PENGUIN_RIG_LIMITS,
   PenguinChibiBuilder,
   PenguinVariant,
   variantForPreset,
@@ -100,8 +101,16 @@ export class PenguinModel {
   }
 
   public setLookTarget(yawOffset: number, pitchOffset = 0): void {
-    this.lookYawTarget = THREE.MathUtils.clamp(yawOffset, -0.58, 0.58);
-    this.lookPitchTarget = THREE.MathUtils.clamp(pitchOffset, -0.24, 0.3);
+    this.lookYawTarget = THREE.MathUtils.clamp(
+      yawOffset,
+      -PENGUIN_RIG_LIMITS.maxHeadYaw,
+      PENGUIN_RIG_LIMITS.maxHeadYaw
+    );
+    this.lookPitchTarget = THREE.MathUtils.clamp(
+      pitchOffset,
+      PENGUIN_RIG_LIMITS.minHeadPitch,
+      PENGUIN_RIG_LIMITS.maxHeadPitch
+    );
   }
 
   public triggerGesture(gesture: PenguinGesture): void {
@@ -166,9 +175,9 @@ export class PenguinModel {
       Math.sin(elapsed * 1.35 + this.phaseOffset) * 0.028;
     let headRoll = 0;
     let lWingX = -0.22;
-    let lWingZ = 0.26;
+    let lWingZ = 0.28;
     let rWingX = -0.22;
-    let rWingZ = -0.26;
+    let rWingZ = -0.28;
     let beakOpen = 0;
 
     // 3. Active gesture overrides connected to casino games
@@ -178,7 +187,7 @@ export class PenguinModel {
       headYaw = this.lookYawTarget * 0.5 + Math.sin(elapsed * 1.55 + this.phaseOffset) * 0.28;
       headPitch = 0.13 + Math.sin(elapsed * 2.6) * 0.07;
       rWingX = -0.74 + Math.abs(Math.sin(elapsed * 5.8)) * 0.22;
-      rWingZ = -0.16;
+      rWingZ = -0.26;
       beakOpen = Math.max(0, Math.sin(elapsed * 3.8)) * 0.08;
     } else if (this.gesture === 'check') {
       // Clean double flipper tap on the felt
@@ -193,7 +202,7 @@ export class PenguinModel {
         this.gesture = 'idle';
       }
     } else if (this.gesture === 'bet') {
-      // Confident forward push with both flippers
+      // Confident forward push with both flippers (kept clear of coat/vest sides)
       const t = this.gestureTimer / 0.72;
       if (t < 1) {
         const push = Math.sin(t * Math.PI);
@@ -202,8 +211,8 @@ export class PenguinModel {
         bodyScaleXZ = 1 - push * 0.02;
         lWingX = -0.32 - push * 0.78;
         rWingX = -0.32 - push * 0.78;
-        lWingZ = 0.26 - push * 0.18;
-        rWingZ = -0.26 + push * 0.18;
+        lWingZ = 0.3 - push * 0.05;
+        rWingZ = -0.3 + push * 0.05;
         beakOpen = push * 0.22;
       } else {
         this.gesture = 'idle';
@@ -235,18 +244,45 @@ export class PenguinModel {
       rWingX = -0.38;
       beakOpen = 0.24 + Math.abs(Math.sin(elapsed * 9.5)) * 0.16;
     } else if (this.gesture === 'lose') {
-      // Soft adorable shrink & head droop
+      // Soft adorable shrink & head droop (clamped so chin stays clear of scarf/bowtie)
       bodyY = this.rig.baseBodyY - 0.04;
       bodyScaleY = 0.91;
       bodyScaleXZ = 1.05;
       bodyPitch = 0.18;
-      headPitch = 0.28;
+      headPitch = 0.24;
       lWingX = -0.05;
       rWingX = -0.05;
-      lWingZ = 0.16;
-      rWingZ = -0.16;
+      lWingZ = PENGUIN_RIG_LIMITS.minWingOutZ;
+      rWingZ = -PENGUIN_RIG_LIMITS.minWingOutZ;
       beakOpen = 0;
     }
+
+    // Clamp head and wing rotations so accessories/neckwear and coat sides never clip
+    headYaw = THREE.MathUtils.clamp(
+      headYaw,
+      -PENGUIN_RIG_LIMITS.maxHeadYaw,
+      PENGUIN_RIG_LIMITS.maxHeadYaw
+    );
+    headPitch = THREE.MathUtils.clamp(
+      headPitch,
+      PENGUIN_RIG_LIMITS.minHeadPitch,
+      PENGUIN_RIG_LIMITS.maxHeadPitch
+    );
+    headRoll = THREE.MathUtils.clamp(
+      headRoll,
+      -PENGUIN_RIG_LIMITS.maxHeadRoll,
+      PENGUIN_RIG_LIMITS.maxHeadRoll
+    );
+    lWingZ = THREE.MathUtils.clamp(
+      lWingZ,
+      PENGUIN_RIG_LIMITS.minWingOutZ,
+      PENGUIN_RIG_LIMITS.maxWingOutZ
+    );
+    rWingZ = THREE.MathUtils.clamp(
+      rWingZ,
+      -PENGUIN_RIG_LIMITS.maxWingOutZ,
+      -PENGUIN_RIG_LIMITS.minWingOutZ
+    );
 
     const lerp = Math.min(1, dt * 12);
     this.bodyPivot.position.y = THREE.MathUtils.lerp(

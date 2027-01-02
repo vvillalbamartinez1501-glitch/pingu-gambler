@@ -5,7 +5,7 @@ import {
   PlayerAnimState,
   PlayerPresence,
 } from '../multiplayer/presence';
-import { ChibiPenguinPreset } from './penguinChibiBuilder';
+import { ChibiPenguinPreset, PENGUIN_RIG_LIMITS } from './penguinChibiBuilder';
 import { createPenguin3D, PenguinRig } from './penguinMesh';
 
 interface RemotePenguinEntry {
@@ -400,10 +400,18 @@ export class RemotePlayersManager {
         damp
       );
       rig.bodyPivot.rotation.z = Math.sin(elapsed * 12) * 0.06;
-      rig.head.position.y = THREE.MathUtils.lerp(rig.head.position.y, rig.baseHeadY - 0.04, damp);
+      rig.head.position.y = THREE.MathUtils.lerp(rig.head.position.y, rig.baseHeadY - 0.015, damp);
       rig.head.rotation.z = Math.sin(elapsed * 16) * 0.12;
-      rig.leftWing.rotation.z = THREE.MathUtils.lerp(rig.leftWing.rotation.z, 0.08, damp);
-      rig.rightWing.rotation.z = THREE.MathUtils.lerp(rig.rightWing.rotation.z, -0.08, damp);
+      rig.leftWing.rotation.z = THREE.MathUtils.lerp(
+        rig.leftWing.rotation.z,
+        PENGUIN_RIG_LIMITS.minWingOutZ,
+        damp
+      );
+      rig.rightWing.rotation.z = THREE.MathUtils.lerp(
+        rig.rightWing.rotation.z,
+        -PENGUIN_RIG_LIMITS.minWingOutZ,
+        damp
+      );
       rig.leftFoot.position.y = rig.baseFootY;
       rig.rightFoot.position.y = rig.baseFootY;
       if (entry.labelSprite) {
@@ -420,8 +428,8 @@ export class RemotePlayersManager {
       rig.bodyPivot.position.y = rig.baseBodyY + lift * 0.055;
       rig.head.position.y = rig.baseHeadY;
       rig.head.rotation.z = -sway * 0.05;
-      rig.leftWing.rotation.z = 0.28 + sway * 0.22;
-      rig.rightWing.rotation.z = -0.28 + sway * 0.22;
+      rig.leftWing.rotation.z = 0.38 + sway * 0.14;
+      rig.rightWing.rotation.z = -0.38 + sway * 0.14;
       rig.leftFoot.position.y = rig.baseFootY + Math.max(0, sway) * 0.06;
       rig.rightFoot.position.y = rig.baseFootY + Math.max(0, -sway) * 0.06;
       if (entry.labelSprite) {
@@ -436,8 +444,8 @@ export class RemotePlayersManager {
       rig.bodyPivot.position.y = rig.baseBodyY + Math.abs(pulse) * 0.025;
       rig.head.position.y = rig.baseHeadY;
       rig.head.rotation.z = THREE.MathUtils.lerp(rig.head.rotation.z, pulse * 0.05, damp);
-      rig.leftWing.rotation.z = 0.24 + Math.max(0, pulse) * 0.18;
-      rig.rightWing.rotation.z = -0.24 - Math.max(0, -pulse) * 0.18;
+      rig.leftWing.rotation.z = 0.28 + Math.max(0, pulse) * 0.18;
+      rig.rightWing.rotation.z = -0.28 - Math.max(0, -pulse) * 0.18;
       rig.leftFoot.position.y = rig.baseFootY;
       rig.rightFoot.position.y = rig.baseFootY;
       if (entry.labelSprite) {
@@ -452,8 +460,8 @@ export class RemotePlayersManager {
     rig.bodyPivot.position.y = rig.baseBodyY + breath * 0.015;
     rig.head.position.y = rig.baseHeadY + breath * 0.008;
     rig.head.rotation.z = THREE.MathUtils.lerp(rig.head.rotation.z, 0, damp);
-    rig.leftWing.rotation.z = THREE.MathUtils.lerp(rig.leftWing.rotation.z, 0.16, damp);
-    rig.rightWing.rotation.z = THREE.MathUtils.lerp(rig.rightWing.rotation.z, -0.16, damp);
+    rig.leftWing.rotation.z = THREE.MathUtils.lerp(rig.leftWing.rotation.z, 0.28, damp);
+    rig.rightWing.rotation.z = THREE.MathUtils.lerp(rig.rightWing.rotation.z, -0.28, damp);
     rig.leftFoot.position.y = rig.baseFootY;
     rig.rightFoot.position.y = rig.baseFootY;
     if (entry.labelSprite) {
