@@ -51,6 +51,11 @@ export type ReliableChannelMessage =
       playerId: string;
     }
   | {
+      type: 'player_kicked';
+      playerId: string;
+      reason?: string;
+    }
+  | {
       type: 'economy_request';
       reqId: string;
       playerId: string;

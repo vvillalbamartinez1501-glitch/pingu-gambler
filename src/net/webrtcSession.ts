@@ -442,6 +442,29 @@ export class WebRtcSession {
     }
   }
 
+  /**
+   * Closes and removes a single peer link (used by Host to kick a guest).
+   */
+  public disconnectPeer(peerId: string, options?: { silent?: boolean }): boolean {
+    const link = this.links.get(peerId);
+    if (!link) return false;
+    const wasOpen = link.isOpen;
+    closeChannel(link.reliable);
+    closeChannel(link.presence);
+    try {
+      link.rtc?.close();
+    } catch {
+      // Ignore close errors
+    }
+    this.links.delete(peerId);
+    this.refreshPeerCount();
+
+    if (!options?.silent && wasOpen) {
+      this.callbacks.onPeerDisconnected?.(peerId);
+    }
+    return true;
+  }
+
   public disconnect(emitStatus = true): void {
     if (this.pingTimer !== null) {
       window.clearInterval(this.pingTimer);
