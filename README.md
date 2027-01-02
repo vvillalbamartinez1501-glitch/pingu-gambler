@@ -97,7 +97,10 @@
 ### Exploración 3D
 - `W` `A` `S` `D` o `Flechas` — Caminar · `Ratón` o `Q` / `E` — Rotar cámara
 - `E` (o clic en el aviso flotante) — Entrar en **Póker** (Centro), **Slots** (Este), **Blackjack** (Suroeste), **Ruleta** (Sureste), **Plinko** (Norte), **Rasca y Gana** (Oeste) o **Glacial Fish Run** (Noreste)
-- **Móvil / Táctil:** Joystick virtual minimalista automático
+- **Móvil / Táctil (Vertical y Horizontal):**
+  - **Joystick virtual** automático en la esquina inferior izquierda para caminar mientras arrastras la pantalla para girar la cámara.
+  - **Menú compacto (`☰`)** en la esquina superior derecha (`< 640px`) que agrupa utilidades secundarias (`Sala Multijugador`, `Calidad`, `NPCs`, `Reglas`, `Sonido`) manteniendo siempre visibles tu **saldo (`🐟`)** y el botón rápido **`←` Salir**.
+  - **Barras táctiles ergonómicas:** Botones físicos de mínimo `44×44px` (`48px` en acciones principales como *Apostar*, *Girar*, *Cash Out* y *Lanzar*), tiras horizontales deslizables (*scroll-snap*) para fichas (`1, 5, 25, 50, 100`) y atajos (`Min`, `1/2`, `2×`, `Max`), y soporte completo de `100dvh` y *safe areas* (`env(safe-area-inset-*)`) sin tapar las zonas 3D de juego.
 
 ### Mesa de Póker 3D
 - `F` Retirarse · `C` Pasar/Igualar · `R` Subir · `Enter` Siguiente mano · `Esc` Levantarse
@@ -204,7 +207,8 @@ src/
 ├── dolphin/           # Motor Dolphin Crash (curva exponencial en tiempo real, Auto Cash-Out, historial) + tests
 ├── polartower/        # Motor La Torre del Oso Polar (9 pisos × 4 casillas, 3 dificultades, Cash-Out) + tests
 ├── audio/             # Sintetizador Web Audio API (lounge jazz, brisa polar, pasos y SFX de los juegos)
-└── ui/                # HUDs minimalistas flotantes (juegos + MultiplayerHud)
+├── styles/            # Sistema visual "Club Token & Brass" (club-tokens.css, club-ui.css) y ergonomía móvil
+└── ui/                # HUDs minimalistas flotantes (juegos, menú móvil compacto clubMenu y MultiplayerHud)
 ```
 
 ---
