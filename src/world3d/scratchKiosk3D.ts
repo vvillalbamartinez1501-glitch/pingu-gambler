@@ -110,9 +110,11 @@ export class ScratchKiosk3D {
   private winFlashTimer = 0;
   private selectedTier: ScratchTierId = 'copo';
 
-  // Local coordinates for camera & player stand position
-  private readonly localCamPos = new THREE.Vector3(0, 2.2, 1.46);
-  private readonly localCamLook = new THREE.Vector3(0, 1.44, 0.14);
+  // Local coordinates for perpendicular frontal camera & player stand position
+  // Card center is at (0, 1.74, 0.24) upright (rotation = 0); camera shares Y=1.67
+  // for strictly parallel framing with safe clearance above the bottom HUD dock.
+  private readonly localCamPos = new THREE.Vector3(0, 1.67, 1.76);
+  private readonly localCamLook = new THREE.Vector3(0, 1.67, 0.24);
   private readonly localStandPos = new THREE.Vector3(0, 0, 2.55);
 
   constructor(audioHooks: ScratchKioskAudioHooks = {}) {
@@ -186,10 +188,10 @@ export class ScratchKiosk3D {
     signPlane.position.set(0, 2.86, -0.19);
     this.group.add(signPlane);
 
-    // ===== 3. 3-Tier Ticket Display Rack (Left side of counter) =====
+    // ===== 3. 3-Tier Ticket Display Rack (Left side of counter, clear of hero card) =====
     const rackGroup = new THREE.Group();
-    rackGroup.position.set(-1.12, 1.14, -0.02);
-    rackGroup.rotation.y = 0.24;
+    rackGroup.position.set(-1.18, 1.14, -0.08);
+    rackGroup.rotation.y = 0.22;
 
     const rackBase = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.06, 0.44), matVelvet);
     rackBase.position.y = 0.03;
@@ -251,9 +253,19 @@ export class ScratchKiosk3D {
     this.winHaloMesh.position.set(0.82, 1.56, -0.95);
     this.group.add(this.winHaloMesh);
 
-    // ===== 5. Hero Tilted 3D Scratch Ticket on Brass Easel =====
-    this.cardGroup.position.set(0, 1.44, 0.2);
-    this.cardGroup.rotation.x = -0.54;
+    // ===== 5. Hero Upright 3D Scratch Ticket on Brass Pedestal Easel =====
+    // Placed upright (parallel to frontal camera plane) and raised cleanly above
+    // counterTop (y=1.14) so the bottom row never clips into the counter.
+    const easelFoot = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.22), matBrass);
+    easelFoot.position.set(0, 1.165, 0.22);
+    this.group.add(easelFoot);
+
+    const easelStem = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.08), matBrass);
+    easelStem.position.set(0, 1.22, 0.21);
+    this.group.add(easelStem);
+
+    this.cardGroup.position.set(0, 1.74, 0.24);
+    this.cardGroup.rotation.set(0, 0, 0);
     this.group.add(this.cardGroup);
 
     // Velvet/brass backing tray behind the ticket
@@ -275,7 +287,7 @@ export class ScratchKiosk3D {
 
     // ===== 6. 3D Gold Penguin Scratching Coin =====
     const coinDisc = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.068, 0.068, 0.016, 24),
+      new THREE.CylinderGeometry(0.056, 0.056, 0.012, 24),
       new THREE.MeshStandardMaterial({
         color: 0xf5b841,
         roughness: 0.2,
@@ -286,7 +298,7 @@ export class ScratchKiosk3D {
     );
     coinDisc.rotation.x = Math.PI / 2;
     const coinRim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.068, 0.008, 8, 24),
+      new THREE.TorusGeometry(0.056, 0.007, 8, 24),
       new THREE.MeshStandardMaterial({
         color: 0xfef08a,
         roughness: 0.18,
@@ -363,9 +375,14 @@ export class ScratchKiosk3D {
 
     const localX = (uv.x - 0.5) * 1.28;
     const localY = (uv.y - 0.5) * 0.96;
+    const wasHovering = this.coinHovering;
     this.coinHovering = true;
     this.coinPressing = isPressing;
-    this.coinTargetLocal.set(localX, localY, isPressing ? 0.022 : 0.055);
+    // Keep coin tight to the card surface (z=0.010..0.018) so perspective never offsets it from the scratch point
+    this.coinTargetLocal.set(localX, localY, isPressing ? 0.01 : 0.018);
+    if (!wasHovering) {
+      this.coinCurrentLocal.copy(this.coinTargetLocal);
+    }
 
     if (!isPressing) {
       this.cardCanvas.resetStroke();
@@ -419,14 +436,16 @@ export class ScratchKiosk3D {
       (this.winHaloMesh.material as THREE.MeshBasicMaterial).opacity = 0;
     }
 
-    // Smooth 3D coin tracking & scraping tilt
+    // 1:1 3D coin tracking & subtle scraping tilt aligned with exact UV scratch point
     this.coinGroup.visible = this.coinHovering;
     if (this.coinHovering) {
-      const alpha = 1 - Math.exp(-dt * 28);
-      this.coinCurrentLocal.lerp(this.coinTargetLocal, alpha);
+      const alpha = 1 - Math.exp(-dt * 32);
+      this.coinCurrentLocal.x = this.coinTargetLocal.x;
+      this.coinCurrentLocal.y = this.coinTargetLocal.y;
+      this.coinCurrentLocal.z += (this.coinTargetLocal.z - this.coinCurrentLocal.z) * alpha;
       this.coinGroup.position.copy(this.coinCurrentLocal);
-      const targetTiltX = this.coinPressing ? 0.58 : 0.22;
-      const targetTiltZ = this.coinPressing ? -0.35 + Math.sin(elapsed * 42) * 0.06 : -0.15;
+      const targetTiltX = this.coinPressing ? 0.28 : 0.1;
+      const targetTiltZ = this.coinPressing ? -0.14 + Math.sin(elapsed * 42) * 0.04 : -0.06;
       this.coinGroup.rotation.x += (targetTiltX - this.coinGroup.rotation.x) * alpha;
       this.coinGroup.rotation.z += (targetTiltZ - this.coinGroup.rotation.z) * alpha;
     }
