@@ -669,7 +669,7 @@ export class MultiplayerHud {
             ${
               !isClient
                 ? `
-                  <div class="mp-row-between" style="margin-top:4px;">
+                  <div class="mp-row-between mp-row-spaced">
                     <span class="mp-label">Saldo inicial</span>
                     <button type="button" class="mp-mini-action" data-mp-action="apply-reset">
                       Aplicar y reiniciar
