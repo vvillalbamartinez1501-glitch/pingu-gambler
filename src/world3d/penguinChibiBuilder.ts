@@ -234,6 +234,7 @@ function createConformalTorsoShell(
 // ===== Shared Chibi Vinyl Materials =====
 interface SharedMaterials {
   vinylBody: THREE.MeshStandardMaterial;
+  vinylAccessory: THREE.MeshStandardMaterial;
   buttonEye: THREE.MeshStandardMaterial;
   beakFoot: THREE.MeshStandardMaterial;
   gold: THREE.MeshStandardMaterial;
@@ -254,6 +255,14 @@ function getSharedMaterials(): SharedMaterials {
       roughness: 0.56,
       metalness: 0.06,
     }),
+    vinylAccessory: new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.54,
+      metalness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }),
     buttonEye: new THREE.MeshStandardMaterial({
       color: 0x0a101a,
       roughness: 0.08,
@@ -268,6 +277,9 @@ function getSharedMaterials(): SharedMaterials {
       color: 0xf5bd45,
       roughness: 0.28,
       metalness: 0.78,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     }),
     casinoVisor: new THREE.MeshStandardMaterial({
       color: 0x10b981,
@@ -277,6 +289,10 @@ function getSharedMaterials(): SharedMaterials {
       metalness: 0.08,
       transparent: true,
       opacity: 0.64,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
       side: THREE.DoubleSide,
     }),
     iceLens: new THREE.MeshStandardMaterial({
@@ -285,12 +301,19 @@ function getSharedMaterials(): SharedMaterials {
       metalness: 0.18,
       transparent: true,
       opacity: 0.48,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
       side: THREE.DoubleSide,
     }),
     darkLens: new THREE.MeshStandardMaterial({
       color: 0x0b1220,
       roughness: 0.1,
       metalness: 0.35,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     }),
     shaker: new THREE.MeshStandardMaterial({
       color: 0xdbe4ef,
@@ -377,6 +400,7 @@ interface CachedPresetGeos {
   bodyGeo: THREE.BufferGeometry;
   bodyGoldGeo: THREE.BufferGeometry | null;
   headGeo: THREE.BufferGeometry;
+  headAccessoryGeo: THREE.BufferGeometry | null;
   headGoldGeo: THREE.BufferGeometry | null;
   headGlassGeo: THREE.BufferGeometry | null;
   headVisorGeo: THREE.BufferGeometry | null;
@@ -651,13 +675,13 @@ function addFurCollar(
 ): void {
   const y = 0.85;
   const r = torsoRadiusAt(y) + GARMENT_LAYER_OFFSETS.neckwear;
-  const puff = new THREE.SphereGeometry(0.05, 5, 4);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
+  const puff = new THREE.SphereGeometry(0.052, 5, 4);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
     bodyParts.push(
       prepGeoForMerge(
         puff,
-        makeMatrix(Math.sin(a) * r * sx, y * sy, Math.cos(a) * r * sz, 0, 0, 0, 1.12, 0.82, 1.0),
+        makeMatrix(Math.sin(a) * r * sx, y * sy, Math.cos(a) * r * sz, 0, 0, 0, 1.24, 0.82, 1.04),
         collarColor
       )
     );
@@ -666,18 +690,19 @@ function addFurCollar(
 }
 
 function addTopHatParts(
-  headParts: THREE.BufferGeometry[],
+  headAccParts: THREE.BufferGeometry[],
   headGoldParts: THREE.BufferGeometry[],
   hatColor: number,
   tiltZ = -0.07
 ): void {
-  const hatBase = makeMatrix(0, 0.265, -0.01, -0.04, 0, tiltZ);
+  // Seated cleanly above the skull crown (y=0.286) so the skull never pokes through the brim
+  const hatBase = makeMatrix(0, 0.276, -0.008, -0.04, 0, tiltZ);
   const brim = new THREE.CylinderGeometry(0.295, 0.305, 0.032, 12);
-  const crown = new THREE.CylinderGeometry(0.185, 0.205, 0.29, 12);
-  const band = new THREE.CylinderGeometry(0.209, 0.21, 0.052, 12);
+  const crown = new THREE.CylinderGeometry(0.185, 0.205, 0.285, 12);
+  const band = new THREE.CylinderGeometry(0.212, 0.214, 0.052, 12);
 
-  headParts.push(prepGeoForMerge(brim, hatBase.clone(), hatColor));
-  headParts.push(
+  headAccParts.push(prepGeoForMerge(brim, hatBase.clone(), hatColor));
+  headAccParts.push(
     prepGeoForMerge(crown, hatBase.clone().multiply(makeMatrix(0, 0.155, 0)), hatColor)
   );
   headGoldParts.push(
@@ -690,22 +715,23 @@ function addTopHatParts(
 }
 
 function addClubBeanieParts(
-  headParts: THREE.BufferGeometry[],
+  headAccParts: THREE.BufferGeometry[],
   capColor: number,
   cuffColor: number,
   pomColor: number
 ): void {
-  const dome = new THREE.SphereGeometry(0.302, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.5);
-  const cuff = new THREE.TorusGeometry(0.278, 0.042, 5, 12);
+  // Scaled elliptically (1.06, 1.01, 1.03) to wrap the (1.05, 0.97, 1.01) skull cleanly with +epsilon clearance
+  const dome = new THREE.SphereGeometry(0.304, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.52);
+  const cuff = new THREE.TorusGeometry(0.286, 0.044, 5, 12);
   const pom = new THREE.SphereGeometry(0.066, 6, 4);
 
-  const capMat = makeMatrix(0, 0.105, -0.015, -0.18, 0, 0.05);
-  headParts.push(prepGeoForMerge(dome, capMat.clone(), capColor));
-  headParts.push(
-    prepGeoForMerge(cuff, capMat.clone().multiply(makeMatrix(0, 0.018, 0, Math.PI / 2, 0, 0)), cuffColor)
+  const capMat = makeMatrix(0, 0.098, -0.012, -0.16, 0, 0.04, 1.06, 1.01, 1.03);
+  headAccParts.push(prepGeoForMerge(dome, capMat.clone(), capColor));
+  headAccParts.push(
+    prepGeoForMerge(cuff, capMat.clone().multiply(makeMatrix(0, 0.016, 0, Math.PI / 2, 0, 0)), cuffColor)
   );
-  headParts.push(
-    prepGeoForMerge(pom, capMat.clone().multiply(makeMatrix(0, 0.32, -0.025)), pomColor)
+  headAccParts.push(
+    prepGeoForMerge(pom, capMat.clone().multiply(makeMatrix(0, 0.325, -0.02)), pomColor)
   );
 
   dome.dispose();
@@ -728,6 +754,7 @@ function getCachedPresetGeos(
   const bodyParts: THREE.BufferGeometry[] = [];
   const bodyGoldParts: THREE.BufferGeometry[] = [];
   const headParts: THREE.BufferGeometry[] = [];
+  const headAccParts: THREE.BufferGeometry[] = [];
   const headGoldParts: THREE.BufferGeometry[] = [];
   const headGlassParts: THREE.BufferGeometry[] = [];
   const headVisorParts: THREE.BufferGeometry[] = [];
@@ -781,10 +808,10 @@ function getCachedPresetGeos(
 
   const blushSrc = new THREE.SphereGeometry(0.038, 5, 4);
   headParts.push(
-    prepGeoForMerge(blushSrc, makeMatrix(-0.158, -0.052, 0.248, 0, -0.35, 0, 1.25, 0.65, 0.35), style.blushColor)
+    prepGeoForMerge(blushSrc, makeMatrix(-0.158, -0.052, 0.258, 0, -0.35, 0, 1.25, 0.65, 0.35), style.blushColor)
   );
   headParts.push(
-    prepGeoForMerge(blushSrc, makeMatrix(0.158, -0.052, 0.248, 0, 0.35, 0, 1.25, 0.65, 0.35), style.blushColor)
+    prepGeoForMerge(blushSrc, makeMatrix(0.158, -0.052, 0.258, 0, 0.35, 0, 1.25, 0.65, 0.35), style.blushColor)
   );
   blushSrc.dispose();
 
@@ -805,18 +832,23 @@ function getCachedPresetGeos(
 
   // ===== 3. Fitted Modular Outfits & Accessories =====
   if (preset === 'dealer') {
-    // Casino Dealer: translucent green visor + white/gold band + white shirt + tailored vest + emerald bowtie
-    const band = new THREE.TorusGeometry(0.282, 0.028, 5, 12);
-    headParts.push(prepGeoForMerge(band, makeMatrix(0, 0.135, 0.01, Math.PI / 2 - 0.18, 0, 0), 0xf8fafc));
+    // Casino Dealer: elliptical forehead band + hollow arched emerald visor seated above eyes + tuxedo vest
+    const band = new THREE.TorusGeometry(0.288, 0.026, 6, 14);
+    headAccParts.push(
+      prepGeoForMerge(band, makeMatrix(0, 0.145, 0.005, Math.PI / 2 - 0.14, 0, 0, 1.06, 1.03, 1), 0xf8fafc)
+    );
     band.dispose();
 
-    const goldRim = new THREE.TorusGeometry(0.285, 0.011, 4, 12);
-    headGoldParts.push(prepGeoForMerge(goldRim, makeMatrix(0, 0.154, 0.01, Math.PI / 2 - 0.18, 0, 0)));
+    const goldRim = new THREE.TorusGeometry(0.291, 0.011, 4, 14);
+    headGoldParts.push(
+      prepGeoForMerge(goldRim, makeMatrix(0, 0.164, 0.005, Math.PI / 2 - 0.14, 0, 0, 1.06, 1.03, 1))
+    );
     goldRim.dispose();
 
-    const visorBrim = new THREE.CylinderGeometry(0.32, 0.34, 0.015, 10, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+    // Hollow curved visor brim starting strictly outside the headband so it never slices through the skull
+    const visorBrim = new THREE.RingGeometry(0.278, 0.445, 10, 1, Math.PI * 0.08, Math.PI * 0.84);
     headVisorParts.push(
-      prepGeoForMerge(visorBrim, makeMatrix(0, 0.12, 0.105, 0.24, 0, 0, 1.0, 1.0, 1.14))
+      prepGeoForMerge(visorBrim, makeMatrix(0, 0.142, 0.016, Math.PI / 2 + 0.14, 0, 0, 1.04, 1.0, 1.0))
     );
     visorBrim.dispose();
 
@@ -833,7 +865,7 @@ function getCachedPresetGeos(
     addBowtieAtCollar(bodyParts, bodyGoldParts, 0x10b981, sy, sz, false);
   } else if (preset === 'vip_player') {
     // VIP Player: jaunty top hat + midnight tuxedo + crisp shirt + gold cummerbund + metallic gold bowtie
-    addTopHatParts(headParts, headGoldParts, 0x141d2c, -0.07);
+    addTopHatParts(headAccParts, headGoldParts, 0x141d2c, -0.07);
     addTailoredCoatOrVest(bodyParts, bodyGoldParts, {
       coatColor: 0x17253a,
       shirtColor: 0xfcfbf7,
@@ -847,7 +879,7 @@ function getCachedPresetGeos(
     addBowtieAtCollar(bodyParts, bodyGoldParts, 0xf5bd45, sy, sz, true);
   } else if (preset === 'tophat') {
     // Aristocrat High-Roller (Sir Reginald): burgundy gala coat + cream waistcoat + gold tie + pocket chain + top hat
-    addTopHatParts(headParts, headGoldParts, 0x1a1d2a, 0.05);
+    addTopHatParts(headAccParts, headGoldParts, 0x1a1d2a, 0.05);
     addTailoredCoatOrVest(bodyParts, bodyGoldParts, {
       coatColor: 0x5c1828,
       shirtColor: 0xf5ebd6,
@@ -880,17 +912,27 @@ function getCachedPresetGeos(
     );
     chain.dispose();
   } else if (preset === 'monocle') {
-    // Arctic Socialite (Lady Frost): golden monocle + crystal fascinator + arctic tweed coat + fur collar + pearls
-    const ring = new THREE.TorusGeometry(0.076, 0.012, 5, 12);
-    headGoldParts.push(prepGeoForMerge(ring, makeMatrix(0.106, 0.03, 0.295)));
+    // Arctic Socialite (Lady Frost): golden monocle clear of eye/eyelid + seated crystal fascinator + arctic tweed
+    const ring = new THREE.TorusGeometry(0.072, 0.011, 5, 10);
+    headGoldParts.push(prepGeoForMerge(ring, makeMatrix(0.108, 0.03, 0.326, 0, 0.2, 0)));
     ring.dispose();
 
-    const lens = new THREE.CircleGeometry(0.068, 10);
-    headGlassParts.push(prepGeoForMerge(lens, makeMatrix(0.106, 0.03, 0.295)));
+    const lens = new THREE.CircleGeometry(0.064, 8);
+    headGlassParts.push(prepGeoForMerge(lens, makeMatrix(0.108, 0.03, 0.326, 0, 0.2, 0)));
     lens.dispose();
 
-    const gem = new THREE.OctahedronGeometry(0.065, 0);
-    headGlassParts.push(prepGeoForMerge(gem, makeMatrix(-0.075, 0.285, 0.05)));
+    // Fine gold temple arm anchoring the monocle to the side of the head
+    const arm = new THREE.BoxGeometry(0.012, 0.012, 0.14);
+    headGoldParts.push(prepGeoForMerge(arm, makeMatrix(0.215, 0.025, 0.265, 0, -0.58, 0)));
+    arm.dispose();
+
+    // Seated gold fascinator base + crystal gem
+    const fascinatorBase = new THREE.CylinderGeometry(0.056, 0.064, 0.022, 6);
+    headGoldParts.push(prepGeoForMerge(fascinatorBase, makeMatrix(-0.08, 0.278, 0.042, 0.08, 0, 0.24)));
+    fascinatorBase.dispose();
+
+    const gem = new THREE.OctahedronGeometry(0.058, 0);
+    headGlassParts.push(prepGeoForMerge(gem, makeMatrix(-0.085, 0.318, 0.048, 0.08, 0, 0.24)));
     gem.dispose();
 
     addTailoredCoatOrVest(bodyParts, bodyGoldParts, {
@@ -922,25 +964,31 @@ function getCachedPresetGeos(
     }
     pearl.dispose();
   } else if (preset === 'sunglasses') {
-    // Cool High-Roller: round dark sunglasses with gold rims + rockhopper tufts + aviator jacket + burgundy scarf
+    // Cool High-Roller: round dark sunglasses positioned cleanly in front of eyes/eyelids + temple arms + tufts
     const rim = new THREE.TorusGeometry(0.066, 0.011, 5, 10);
-    const darkLens = new THREE.CylinderGeometry(0.062, 0.062, 0.013, 10);
+    const darkLens = new THREE.CylinderGeometry(0.061, 0.061, 0.012, 10);
+    const templeArm = new THREE.BoxGeometry(0.012, 0.014, 0.21);
     for (const side of [-1, 1]) {
-      headGoldParts.push(prepGeoForMerge(rim, makeMatrix(side * 0.104, 0.03, 0.295)));
+      const yaw = side * 0.14;
+      headGoldParts.push(prepGeoForMerge(rim, makeMatrix(side * 0.106, 0.032, 0.328, 0, yaw, 0)));
       headDarkLensParts.push(
-        prepGeoForMerge(darkLens, makeMatrix(side * 0.104, 0.03, 0.293, Math.PI / 2, 0, 0))
+        prepGeoForMerge(darkLens, makeMatrix(side * 0.106, 0.032, 0.327, Math.PI / 2, 0, -yaw))
+      );
+      headGoldParts.push(
+        prepGeoForMerge(templeArm, makeMatrix(side * 0.242, 0.034, 0.232, 0, -side * 0.56, 0))
       );
     }
     rim.dispose();
     darkLens.dispose();
+    templeArm.dispose();
 
-    const bridge = new THREE.BoxGeometry(0.068, 0.016, 0.018);
-    headGoldParts.push(prepGeoForMerge(bridge, makeMatrix(0, 0.042, 0.295)));
+    const bridge = new THREE.BoxGeometry(0.072, 0.015, 0.016);
+    headGoldParts.push(prepGeoForMerge(bridge, makeMatrix(0, 0.044, 0.332)));
     bridge.dispose();
 
     const tuft = new THREE.ConeGeometry(0.028, 0.12, 5);
-    headGoldParts.push(prepGeoForMerge(tuft, makeMatrix(-0.185, 0.175, 0.095, 0, 0, 0.72)));
-    headGoldParts.push(prepGeoForMerge(tuft, makeMatrix(0.185, 0.175, 0.095, 0, 0, -0.72)));
+    headGoldParts.push(prepGeoForMerge(tuft, makeMatrix(-0.185, 0.178, 0.095, 0, 0, 0.72)));
+    headGoldParts.push(prepGeoForMerge(tuft, makeMatrix(0.185, 0.178, 0.095, 0, 0, -0.72)));
     tuft.dispose();
 
     addTailoredCoatOrVest(bodyParts, bodyGoldParts, {
@@ -956,7 +1004,7 @@ function getCachedPresetGeos(
     addScarfAtNeck(bodyParts, 0xbe123c, 0xf59e0b, sx, sy, sz);
   } else if (preset === 'bowtie') {
     // Arctic Club Regular: emerald club beanie + warm tweed vest + dress shirt + emerald bowtie
-    addClubBeanieParts(headParts, 0x0f766e, 0xf5bd45, 0xf8fafc);
+    addClubBeanieParts(headAccParts, 0x0f766e, 0xf5bd45, 0xf8fafc);
     addTailoredCoatOrVest(bodyParts, bodyGoldParts, {
       coatColor: 0x3b5263,
       shirtColor: 0xf8f5eb,
@@ -970,7 +1018,7 @@ function getCachedPresetGeos(
     addBowtieAtCollar(bodyParts, bodyGoldParts, 0x10b981, sy, sz, false);
   } else if (preset === 'scarf') {
     // Cozy Arctic Guest: terracotta pom beanie + knit alpine sweater with stripe + warm knit scarf
-    addClubBeanieParts(headParts, 0xc2410c, 0xf5f0e1, 0xf5bd45);
+    addClubBeanieParts(headAccParts, 0xc2410c, 0xf5f0e1, 0xf5bd45);
     addArcticSweater(bodyParts, 0x1e4d6b, 0xf5bd45, sx, sy, sz);
     addScarfAtNeck(bodyParts, 0xd97706, 0xf5bd45, sx, sy, sz);
   } else if (preset === 'bartender') {
@@ -992,6 +1040,7 @@ function getCachedPresetGeos(
     bodyGeo: mergeAndDispose(bodyParts),
     bodyGoldGeo: bodyGoldParts.length > 0 ? mergeAndDispose(bodyGoldParts) : null,
     headGeo: mergeAndDispose(headParts),
+    headAccessoryGeo: headAccParts.length > 0 ? mergeAndDispose(headAccParts) : null,
     headGoldGeo: headGoldParts.length > 0 ? mergeAndDispose(headGoldParts) : null,
     headGlassGeo: headGlassParts.length > 0 ? mergeAndDispose(headGlassParts) : null,
     headVisorGeo: headVisorParts.length > 0 ? mergeAndDispose(headVisorParts) : null,
@@ -1057,6 +1106,12 @@ export class PenguinChibiBuilder {
     head.add(eyesMesh);
 
     // Optional head accessory layers mounted on headAnchor
+    if (geos.headAccessoryGeo) {
+      const accMesh = new THREE.Mesh(geos.headAccessoryGeo, mats.vinylAccessory);
+      accMesh.castShadow = castShadow;
+      freezeStaticObject(accMesh);
+      headAnchor.add(accMesh);
+    }
     if (geos.headGoldGeo) {
       const goldMesh = new THREE.Mesh(geos.headGoldGeo, mats.gold);
       freezeStaticObject(goldMesh);
@@ -1191,6 +1246,7 @@ export function disposeChibiPenguinResources(): void {
     geos.bodyGeo.dispose();
     geos.bodyGoldGeo?.dispose();
     geos.headGeo.dispose();
+    geos.headAccessoryGeo?.dispose();
     geos.headGoldGeo?.dispose();
     geos.headGlassGeo?.dispose();
     geos.headVisorGeo?.dispose();
@@ -1210,6 +1266,7 @@ export function disposeChibiPenguinResources(): void {
 
   if (sharedMats) {
     sharedMats.vinylBody.dispose();
+    sharedMats.vinylAccessory.dispose();
     sharedMats.buttonEye.dispose();
     sharedMats.beakFoot.dispose();
     sharedMats.gold.dispose();
