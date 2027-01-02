@@ -13,6 +13,8 @@ interface TileVisual {
   blockMesh: THREE.Mesh;
   blockMat: THREE.MeshStandardMaterial;
   bevelMat: THREE.MeshStandardMaterial;
+  hoverRimMesh: THREE.Mesh;
+  hoverRimMat: THREE.MeshBasicMaterial;
   gemGroup: THREE.Group;
   gemMat: THREE.MeshStandardMaterial;
   gemHaloMat: THREE.MeshBasicMaterial;
@@ -93,9 +95,11 @@ export class MinesTable3D {
   private winGlowTimer = 0;
   private readonly frameRimMat: THREE.MeshStandardMaterial;
 
-  // Local camera & stand coordinates (elevated angled view over tilted 5x5 board)
-  private readonly localCamPos = new THREE.Vector3(0, 2.72, 1.98);
-  private readonly localCamLook = new THREE.Vector3(0, 1.02, -0.02);
+  // Local camera & stand coordinates:
+  // Near-zenith / perpendicular framing over the gently tilted 5x5 board so all 25 tiles
+  // (top row to bottom row) fit comfortably with margin between top HUD and bottom dock.
+  private readonly localCamPos = new THREE.Vector3(0, 4.46, 0.76);
+  private readonly localCamLook = new THREE.Vector3(0, 1.08, 0.06);
   private readonly localStandPos = new THREE.Vector3(0, 0, 2.35);
 
   constructor(audioHooks: MinesTableAudioHooks = {}) {
@@ -119,9 +123,9 @@ export class MinesTable3D {
       emissiveIntensity: 0.35,
     });
     const matDarkDeck = new THREE.MeshStandardMaterial({
-      color: 0x071726,
-      roughness: 0.38,
-      metalness: 0.28,
+      color: 0x04101c,
+      roughness: 0.42,
+      metalness: 0.24,
     });
     this.frameRimMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
@@ -136,18 +140,18 @@ export class MinesTable3D {
     plinth.position.set(0, 0.07, 0);
     this.group.add(plinth);
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.82, 2.02), matWood);
-    body.position.set(0, 0.52, 0);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.74, 2.02), matWood);
+    body.position.set(0, 0.48, 0);
     body.castShadow = true;
     body.receiveShadow = true;
     this.group.add(body);
 
-    const frostBand = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.07, 2.1), matFrost);
-    frostBand.position.set(0, 0.88, 0);
+    const frostBand = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.06, 2.1), matFrost);
+    frostBand.position.set(0, 0.84, 0);
     this.group.add(frostBand);
 
-    // Side brass trim pillars
-    const pillarGeo = new THREE.CylinderGeometry(0.055, 0.065, 0.88, 8);
+    // Side brass trim pillars (kept cleanly below the board deck)
+    const pillarGeo = new THREE.CylinderGeometry(0.055, 0.065, 0.76, 8);
     for (const [px, pz] of [
       [-1.24, -0.96],
       [1.24, -0.96],
@@ -155,46 +159,64 @@ export class MinesTable3D {
       [1.24, 0.96],
     ]) {
       const p = new THREE.Mesh(pillarGeo, matBrass);
-      p.position.set(px, 0.5, pz);
+      p.position.set(px, 0.46, pz);
       this.group.add(p);
     }
 
-    // ===== 2. Tilted 5x5 Board Deck =====
-    this.boardGroup.position.set(0, 1.02, 0.06);
-    this.boardGroup.rotation.x = 0.28; // tilted toward player (+Z) for crisp top-down legibility
+    // ===== 2. Nearly Flat Ergonomic 5x5 Board Deck =====
+    this.boardGroup.position.set(0, 1.08, 0.06);
+    this.boardGroup.rotation.x = 0.08; // subtle ergonomic tilt; camera sits nearly perpendicular
     this.group.add(this.boardGroup);
 
-    const deckBase = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.12, 2.12), matDarkDeck);
-    deckBase.position.set(0, -0.06, 0);
+    const deckBase = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.1, 2.36), matDarkDeck);
+    deckBase.position.set(0, -0.05, 0);
     deckBase.receiveShadow = true;
     this.boardGroup.add(deckBase);
 
-    // Glowing glacial frame around the 5x5 grid
-    const railH = new THREE.BoxGeometry(2.44, 0.05, 0.06);
-    const railV = new THREE.BoxGeometry(0.06, 0.05, 2.18);
+    // Low-profile glowing glacial frame around the 5x5 grid (flush so it never occludes bottom row)
+    const railH = new THREE.BoxGeometry(2.46, 0.028, 0.05);
+    const railV = new THREE.BoxGeometry(0.05, 0.028, 2.4);
     const rTop = new THREE.Mesh(railH, this.frameRimMat);
-    rTop.position.set(0, 0.015, -1.06);
+    rTop.position.set(0, 0.004, -1.175);
     const rBot = new THREE.Mesh(railH, this.frameRimMat);
-    rBot.position.set(0, 0.015, 1.06);
+    rBot.position.set(0, 0.004, 1.175);
     const rLeft = new THREE.Mesh(railV, this.frameRimMat);
-    rLeft.position.set(-1.19, 0.015, 0);
+    rLeft.position.set(-1.205, 0.004, 0);
     const rRight = new THREE.Mesh(railV, this.frameRimMat);
-    rRight.position.set(1.19, 0.015, 0);
+    rRight.position.set(1.205, 0.004, 0);
     this.boardGroup.add(rTop, rBot, rLeft, rRight);
 
-    // Shared geometries for the 25 tiles
-    const tileSize = 0.36;
-    const tileSpacing = 0.4;
-    const blockGeo = new THREE.BoxGeometry(tileSize, 0.085, tileSize);
-    const bevelGeo = new THREE.BoxGeometry(tileSize * 0.86, 0.028, tileSize * 0.86);
-    const hitGeo = new THREE.BoxGeometry(tileSize * 1.04, 0.16, tileSize * 1.04);
+    // Shared geometries for the 25 tiles (crisp gap & silhouette)
+    const tileSize = 0.35;
+    const tileSpacing = 0.42;
+    const blockGeo = new THREE.BoxGeometry(tileSize, 0.068, tileSize);
+    const bevelGeo = new THREE.BoxGeometry(tileSize * 0.84, 0.024, tileSize * 0.84);
+    const hitGeo = new THREE.BoxGeometry(tileSize * 0.98, 0.11, tileSize * 0.98);
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
 
-    const gemOuterGeo = new THREE.OctahedronGeometry(0.115, 0);
-    const gemHaloGeo = new THREE.RingGeometry(0.11, 0.155, 20);
-    const mineSphereGeo = new THREE.SphereGeometry(0.105, 12, 10);
-    const mineSpikeGeo = new THREE.ConeGeometry(0.028, 0.075, 6);
-    const mineCoreGeo = new THREE.SphereGeometry(0.045, 8, 8);
+    // Crisp square hover outline sitting flush around each tile's top perimeter
+    const rimOuter = tileSize * 0.54;
+    const rimInner = tileSize * 0.46;
+    const hoverRimShape = new THREE.Shape();
+    hoverRimShape.moveTo(-rimOuter, -rimOuter);
+    hoverRimShape.lineTo(rimOuter, -rimOuter);
+    hoverRimShape.lineTo(rimOuter, rimOuter);
+    hoverRimShape.lineTo(-rimOuter, rimOuter);
+    hoverRimShape.closePath();
+    const hoverRimHole = new THREE.Path();
+    hoverRimHole.moveTo(-rimInner, -rimInner);
+    hoverRimHole.lineTo(-rimInner, rimInner);
+    hoverRimHole.lineTo(rimInner, rimInner);
+    hoverRimHole.lineTo(rimInner, -rimInner);
+    hoverRimHole.closePath();
+    hoverRimShape.holes.push(hoverRimHole);
+    const hoverRimGeo = new THREE.ShapeGeometry(hoverRimShape);
+
+    const gemOuterGeo = new THREE.OctahedronGeometry(0.105, 0);
+    const gemHaloGeo = new THREE.RingGeometry(0.105, 0.148, 20);
+    const mineSphereGeo = new THREE.SphereGeometry(0.092, 12, 10);
+    const mineSpikeGeo = new THREE.ConeGeometry(0.024, 0.06, 6);
+    const mineCoreGeo = new THREE.SphereGeometry(0.042, 8, 8);
 
     const spikeDirs: Array<[number, number, number]> = [
       [0, 1, 0],
@@ -219,38 +241,52 @@ export class MinesTable3D {
       root.position.set(x, 0.04, z);
 
       const blockMat = new THREE.MeshStandardMaterial({
-        color: 0x16405c,
+        color: 0x1b4f72,
         roughness: 0.24,
-        metalness: 0.18,
-        emissive: 0x0a253a,
-        emissiveIntensity: 0.35,
+        metalness: 0.16,
+        emissive: 0x0c2e47,
+        emissiveIntensity: 0.38,
         transparent: true,
         opacity: 1,
       });
       const bevelMat = new THREE.MeshStandardMaterial({
-        color: 0x7dd3fc,
+        color: 0x93e1ff,
         roughness: 0.18,
         metalness: 0.12,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.32,
+        emissiveIntensity: 0.38,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
       });
 
       const blockMesh = new THREE.Mesh(blockGeo, blockMat);
       const bevelMesh = new THREE.Mesh(bevelGeo, bevelMat);
-      bevelMesh.position.y = 0.048;
+      bevelMesh.position.y = 0.04;
       blockMesh.add(bevelMesh);
       root.add(blockMesh);
 
-      // Invisible raycast hit box
+      // Luminous hover outline ring around tile perimeter
+      const hoverRimMat = new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const hoverRimMesh = new THREE.Mesh(hoverRimGeo, hoverRimMat);
+      hoverRimMesh.rotation.x = -Math.PI / 2;
+      hoverRimMesh.position.y = 0.056;
+      hoverRimMesh.visible = false;
+      root.add(hoverRimMesh);
+
+      // Invisible raycast hit box (1:1 aligned with visible tile)
       const hitMesh = new THREE.Mesh(hitGeo, hitMat);
-      hitMesh.position.y = 0.04;
+      hitMesh.position.y = 0.03;
       hitMesh.userData.minesTileIndex = i;
       root.add(hitMesh);
       this.tileHitMeshes.push(hitMesh);
 
-      // Safe Gem (3D golden diamond/crystal)
+      // Safe Gem (3D golden diamond/crystal, compact height so it never occludes rear tiles)
       const gemGroup = new THREE.Group();
       gemGroup.visible = false;
       const gemMat = new THREE.MeshStandardMaterial({
@@ -258,28 +294,28 @@ export class MinesTable3D {
         roughness: 0.16,
         metalness: 0.65,
         emissive: 0xf59e0b,
-        emissiveIntensity: 0.55,
+        emissiveIntensity: 0.6,
         transparent: true,
         opacity: 1,
       });
       const gemMesh = new THREE.Mesh(gemOuterGeo, gemMat);
-      gemMesh.scale.set(0.88, 1.25, 0.88);
-      gemMesh.position.y = 0.14;
+      gemMesh.scale.set(0.95, 1.05, 0.95);
+      gemMesh.position.y = 0.09;
       gemGroup.add(gemMesh);
 
       const gemHaloMat = new THREE.MeshBasicMaterial({
         color: 0xfde68a,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.68,
         side: THREE.DoubleSide,
       });
       const gemHalo = new THREE.Mesh(gemHaloGeo, gemHaloMat);
       gemHalo.rotation.x = -Math.PI / 2;
-      gemHalo.position.y = 0.015;
+      gemHalo.position.y = 0.014;
       gemGroup.add(gemHalo);
       root.add(gemGroup);
 
-      // 3D Spiked Mine
+      // 3D Spiked Mine (compact height so it never occludes rear tiles)
       const mineGroup = new THREE.Group();
       mineGroup.visible = false;
       const mineBodyMat = new THREE.MeshStandardMaterial({
@@ -296,25 +332,25 @@ export class MinesTable3D {
         roughness: 0.2,
         metalness: 0.2,
         emissive: 0xe11d48,
-        emissiveIntensity: 0.9,
+        emissiveIntensity: 0.95,
         transparent: true,
         opacity: 1,
       });
       const mineSphere = new THREE.Mesh(mineSphereGeo, mineBodyMat);
-      mineSphere.position.y = 0.11;
+      mineSphere.position.y = 0.085;
       mineGroup.add(mineSphere);
 
       for (const [dx, dy, dz] of spikeDirs) {
         const dir = new THREE.Vector3(dx, dy, dz).normalize();
         const spike = new THREE.Mesh(mineSpikeGeo, mineBodyMat);
-        spike.position.copy(dir).multiplyScalar(0.115);
-        spike.position.y += 0.11;
+        spike.position.copy(dir).multiplyScalar(0.098);
+        spike.position.y += 0.085;
         spike.quaternion.setFromUnitVectors(upVec, dir);
         mineGroup.add(spike);
       }
 
       const mineCore = new THREE.Mesh(mineCoreGeo, mineCoreMat);
-      mineCore.position.set(0, 0.19, 0);
+      mineCore.position.set(0, 0.155, 0);
       mineGroup.add(mineCore);
       root.add(mineGroup);
 
@@ -326,6 +362,8 @@ export class MinesTable3D {
         blockMesh,
         blockMat,
         bevelMat,
+        hoverRimMesh,
+        hoverRimMat,
         gemGroup,
         gemMat,
         gemHaloMat,
@@ -338,22 +376,22 @@ export class MinesTable3D {
       });
     }
 
-    // ===== 3. Back Marquee Sign =====
+    // ===== 3. Back Marquee Sign (recessed cleanly behind the top board rail) =====
     const postGeo = new THREE.CylinderGeometry(0.045, 0.055, 1.05, 8);
     for (const px of [-1.08, 1.08]) {
       const post = new THREE.Mesh(postGeo, matBrass);
-      post.position.set(px, 1.48, -0.96);
+      post.position.set(px, 1.48, -1.2);
       this.group.add(post);
     }
     const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.56, 0.1), matWood);
-    signFrame.position.set(0, 2.02, -0.96);
+    signFrame.position.set(0, 2.02, -1.2);
     this.group.add(signFrame);
 
     const signFace = new THREE.Mesh(
       new THREE.PlaneGeometry(2.26, 0.48),
       new THREE.MeshBasicMaterial({ map: createMinesSignTexture() })
     );
-    signFace.position.set(0, 2.02, -0.905);
+    signFace.position.set(0, 2.02, -1.145);
     this.group.add(signFace);
 
     // ===== 4. Chibi Vinyl Host Penguin & 2 Flanking Spectators =====
@@ -500,14 +538,14 @@ export class MinesTable3D {
 
   private applyTileVisualState(vis: TileVisual): void {
     if (vis.state === 'hidden') {
-      vis.blockMat.color.setHex(0x16405c);
-      vis.blockMat.emissive.setHex(0x0a253a);
-      vis.blockMat.emissiveIntensity = 0.35;
+      vis.blockMat.color.setHex(0x1b4f72);
+      vis.blockMat.emissive.setHex(0x0c2e47);
+      vis.blockMat.emissiveIntensity = 0.38;
       vis.blockMat.opacity = 1;
-      vis.bevelMat.color.setHex(0x7dd3fc);
+      vis.bevelMat.color.setHex(0x93e1ff);
       vis.bevelMat.emissive.setHex(0x0284c7);
-      vis.bevelMat.emissiveIntensity = 0.32;
-      vis.bevelMat.opacity = 0.92;
+      vis.bevelMat.emissiveIntensity = 0.38;
+      vis.bevelMat.opacity = 0.94;
       vis.gemGroup.visible = false;
       vis.mineGroup.visible = false;
     } else if (vis.state === 'safe_revealed') {
@@ -608,32 +646,36 @@ export class MinesTable3D {
       vis.hoverAmount += (targetHover - vis.hoverAmount) * Math.min(1, clampedDt * 14);
 
       if (vis.state === 'hidden') {
-        vis.blockMesh.position.y = vis.hoverAmount * 0.026;
-        vis.bevelMat.emissiveIntensity = 0.32 + vis.hoverAmount * 0.78;
-        vis.blockMat.emissiveIntensity = 0.35 + vis.hoverAmount * 0.45;
+        vis.blockMesh.position.y = vis.hoverAmount * 0.022;
+        vis.bevelMat.emissiveIntensity = 0.38 + vis.hoverAmount * 0.95;
+        vis.blockMat.emissiveIntensity = 0.38 + vis.hoverAmount * 0.55;
+        vis.hoverRimMesh.visible = vis.hoverAmount > 0.02;
+        vis.hoverRimMesh.position.y = 0.056 + vis.hoverAmount * 0.022;
+        vis.hoverRimMat.opacity = vis.hoverAmount * 0.95;
       } else {
+        vis.hoverRimMesh.visible = false;
         vis.revealAnim = Math.min(1, vis.revealAnim + clampedDt * 5.2);
         const ease = 1 - Math.pow(1 - vis.revealAnim, 3);
         // Sink tile into deck
-        vis.blockMesh.position.y = -0.042 * ease;
+        vis.blockMesh.position.y = -0.036 * ease;
 
         if (vis.gemGroup.visible) {
           const isUnopened = vis.state === 'safe_unopened';
           const targetScale = isUnopened ? 0.68 : 1.0;
           const s = targetScale * ease;
           vis.gemGroup.scale.setScalar(Math.max(0.001, s));
-          vis.gemGroup.position.y = (isUnopened ? 0.01 : 0.045) * ease + Math.sin(elapsed * 3.1 + i * 0.7) * (isUnopened ? 0.004 : 0.014);
+          vis.gemGroup.position.y = (isUnopened ? 0.006 : 0.024) * ease + Math.sin(elapsed * 3.1 + i * 0.7) * (isUnopened ? 0.003 : 0.009);
           vis.gemGroup.rotation.y = elapsed * (isUnopened ? 0.8 : 1.7) + i * 0.5;
         }
 
         if (vis.mineGroup.visible) {
           const isExploded = vis.state === 'mine_exploded';
-          const targetScale = isExploded ? 1.08 : 0.76;
+          const targetScale = isExploded ? 1.04 : 0.76;
           const s = targetScale * ease;
           vis.mineGroup.scale.setScalar(Math.max(0.001, s));
-          vis.mineGroup.position.y = 0.02 * ease;
+          vis.mineGroup.position.y = 0.014 * ease;
           if (isExploded) {
-            vis.mineCoreMat.emissiveIntensity = 0.9 + Math.sin(elapsed * 16) * 0.5;
+            vis.mineCoreMat.emissiveIntensity = 0.95 + Math.sin(elapsed * 16) * 0.5;
           }
         }
       }
