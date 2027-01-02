@@ -12,6 +12,7 @@ import {
   PlinkoPeg,
   PlinkoPegHitEvent,
 } from '../plinko/plinkoEngine';
+import { PolarTowerEngineState } from '../polartower/polarTowerEngine';
 import type { SharedPokerViewState } from '../multiplayer/sharedTableManager';
 import type { SharedBlackjackSnapshot } from '../multiplayer/sharedTableSession';
 import { GameEvent, GameState } from '../poker/types';
@@ -21,6 +22,7 @@ import { ScratchTicket, ScratchTierId, ScratchWinTier } from '../scratch/scratch
 import { SpinOutcome } from '../slots/slotsEngine';
 import { buildIcebergLounge } from './loungeEnvironment';
 import { Boxes3DSyncEvent } from './boxesTable3D';
+import { PolarTower3DEvent } from './polarTower3D';
 import { disposeChibiPenguinResources } from './penguinChibiBuilder';
 import {
   EffectiveTier,
@@ -50,6 +52,7 @@ export interface CasinoWorldCallbacks {
   onScratchProgress?: (progress: number) => void;
   onMinesTileClick?: (tileIndex: number) => void;
   onBoxesBoxClick?: (boxIndex: number) => void;
+  onPolarTowerTileClick?: (floor: number, col: number) => void;
   onQualityChange?: (preset: QualityPreset, tier: EffectiveTier) => void;
   onFrame?: (dt: number, elapsed: number) => void;
 }
@@ -125,7 +128,7 @@ export class CasinoWorld {
 
     this.viewportWidth = container.clientWidth || window.innerWidth;
     this.viewportHeight = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(60, this.viewportWidth / this.viewportHeight, 0.1, 45);
+    this.camera = new THREE.PerspectiveCamera(60, this.viewportWidth / this.viewportHeight, 0.1, 75);
     this.updateResponsiveFov();
 
     this.renderer = new THREE.WebGLRenderer({
@@ -311,6 +314,7 @@ export class CasinoWorld {
     this.lounge.golfDartsZone.group.visible = showAll || this.mode === 'golfdarts';
     this.lounge.boxesTable.group.visible = showAll || this.mode === 'boxes';
     this.lounge.dolphinCrashBay.group.visible = showAll || this.mode === 'dolphin';
+    this.lounge.polarTower.group.visible = showAll || this.mode === 'polartower';
   }
 
   public getMode(): WorldMode {
@@ -499,6 +503,9 @@ export class CasinoWorld {
     for (const c of this.lounge.boxesTable.getNpcChairWorldPositions()) {
       candidates.push({ game: 'boxes', gameLabel: 'Glacial Boxes', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
     }
+    for (const c of this.lounge.polarTower.getNpcChairWorldPositions()) {
+      candidates.push({ game: 'polartower', gameLabel: 'Torre Oso Polar', seatIndex: c.seatIndex, seatLabel: c.seatLabel, worldPos: c.worldPos });
+    }
 
     let best: WorldChairTarget | null = null;
     let bestDist = 2.65;
@@ -620,6 +627,8 @@ export class CasinoWorld {
       this.focusBoxesTable();
     } else if (this.activeZone === 'dolphin') {
       this.focusDolphinCrashBay();
+    } else if (this.activeZone === 'polartower') {
+      this.focusPolarTower();
     }
   }
 
@@ -738,6 +747,44 @@ export class CasinoWorld {
 
   public syncBoxesState(state: BoxesState, event?: Boxes3DSyncEvent): void {
     this.lounge.boxesTable.syncState(state, event);
+  }
+
+  public syncPolarTowerState(state: PolarTowerEngineState, event?: PolarTower3DEvent): void {
+    this.lounge.polarTower.syncState(state, event);
+  }
+
+  public getPolarTowerNpcSeats() {
+    return this.lounge.polarTower.getNpcSeats();
+  }
+
+  public setPolarTowerNpcOccupied(seatIndex: number, occupied: boolean): boolean {
+    return this.lounge.polarTower.setNpcOccupied(seatIndex, occupied);
+  }
+
+  public focusPolarTower(): void {
+    if (this.mode !== 'explore') return;
+    this.sound.unlock();
+    this.sound.playChipBet();
+
+    this.returnFromZone = 'polartower';
+    this.mode = 'transition_to_polartower';
+    this.player.clearInputs();
+    this.player.setNearInteractable(false);
+    this.activeZone = null;
+    this.callbacks.onProximityChange(null);
+
+    const cam = this.lounge.polarTower.getCameraWorld();
+    this.transitionProgress = 0;
+    this.transitionDuration = 0.85;
+    this.camStartPos.copy(this.camera.position);
+    this.camStartLook.copy(this.currentLook);
+    this.camTargetPos.copy(cam.pos);
+    this.camTargetLook.copy(cam.lookAt);
+
+    this.player.setVisible(false);
+    this.lounge.polarTowerBeaconRing.visible = false;
+
+    this.callbacks.onModeChange(this.mode);
   }
 
   public getBoxesNpcSeats() {
@@ -1065,7 +1112,9 @@ export class CasinoWorld {
       this.mode !== 'boxes' &&
       this.mode !== 'transition_to_boxes' &&
       this.mode !== 'dolphin' &&
-      this.mode !== 'transition_to_dolphin'
+      this.mode !== 'transition_to_dolphin' &&
+      this.mode !== 'polartower' &&
+      this.mode !== 'transition_to_polartower'
     ) {
       return;
     }
@@ -1077,6 +1126,7 @@ export class CasinoWorld {
     this.lounge.scratchKiosk.clearPointer();
     this.lounge.minesTable.setHoveredTile(null);
     this.lounge.boxesTable.setHoveredBox(null);
+    this.lounge.polarTower.setHoveredTile(null);
     this.lounge.dolphinCrashBay.setFocused(false);
     this.scratchDragging = false;
     this.scratchPointerId = null;
@@ -1147,6 +1197,12 @@ export class CasinoWorld {
       this.player.cameraYaw = stand.cameraYaw;
       this.player.cameraPitch = 0.32;
       this.lounge.dolphinBeaconRing.visible = true;
+    } else if (this.returnFromZone === 'polartower') {
+      const stand = this.lounge.polarTower.getStandPosWorld();
+      this.player.placeStandingAt(stand.pos, stand.facingYaw);
+      this.player.cameraYaw = stand.cameraYaw;
+      this.player.cameraPitch = 0.32;
+      this.lounge.polarTowerBeaconRing.visible = true;
     } else {
       this.player.placeStandingAt(new THREE.Vector3(0, 0, 4.35), Math.PI);
       this.player.cameraYaw = 0;
@@ -1234,6 +1290,24 @@ export class CasinoWorld {
     return typeof idx === 'number' ? idx : null;
   }
 
+  private raycastPolarTowerTile(
+    clientX: number,
+    clientY: number
+  ): { floor: number; col: number } | null {
+    const rect = this.canvasRect;
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.lounge.polarTower.tileHitMeshes, false);
+    if (hits.length === 0) return null;
+    const floor = hits[0].object.userData.polarTowerFloor;
+    const col = hits[0].object.userData.polarTowerCol;
+    if (typeof floor === 'number' && typeof col === 'number') {
+      return { floor, col };
+    }
+    return null;
+  }
+
   private handleCanvasPointerDown = (e: PointerEvent): void => {
     const isPrimary = e.pointerType === 'touch' || e.button === 0;
 
@@ -1288,6 +1362,14 @@ export class CasinoWorld {
       const boxIdx = this.raycastBoxesBox(e.clientX, e.clientY);
       if (boxIdx !== null) {
         this.callbacks.onBoxesBoxClick?.(boxIdx);
+      }
+      return;
+    }
+
+    if (this.mode === 'polartower' && isPrimary) {
+      const hit = this.raycastPolarTowerTile(e.clientX, e.clientY);
+      if (hit !== null) {
+        this.callbacks.onPolarTowerTileClick?.(hit.floor, hit.col);
       }
     }
   };
@@ -1354,6 +1436,10 @@ export class CasinoWorld {
       const boxIdx = this.raycastBoxesBox(e.clientX, e.clientY);
       this.lounge.boxesTable.setHoveredBox(boxIdx);
       this.renderer.domElement.style.cursor = boxIdx !== null ? 'pointer' : 'default';
+    } else if (this.mode === 'polartower' && e.pointerType !== 'touch') {
+      const hit = this.raycastPolarTowerTile(e.clientX, e.clientY);
+      this.lounge.polarTower.setHoveredTile(hit);
+      this.renderer.domElement.style.cursor = hit !== null ? 'pointer' : 'default';
     }
   };
 
@@ -1463,43 +1549,34 @@ export class CasinoWorld {
       );
       this.currentLook.copy(this.player.getDesiredCameraState().lookAt);
 
-      const distPoker = this.player.position.distanceTo(this.lounge.pokerTableCenter);
-      const distSlots = this.player.position.distanceTo(this.lounge.slotsCenter);
-      const distBj = this.player.position.distanceTo(this.lounge.blackjackCenter);
-      const distRl = this.player.position.distanceTo(this.lounge.rouletteCenter);
-      const distPl = this.player.position.distanceTo(this.lounge.plinkoCenter);
-      const distSc = this.player.position.distanceTo(this.lounge.scratchCenter);
-      const distFr = this.player.position.distanceTo(this.lounge.fishRunCenter);
-      const distDice = this.player.position.distanceTo(this.lounge.diceCenter);
-      const distMines = this.player.position.distanceTo(this.lounge.minesCenter);
-      const distGolfDarts = this.player.position.distanceTo(this.lounge.golfDartsCenter);
-      const distBoxes = this.player.position.distanceTo(this.lounge.boxesCenter);
-      const distDolphin = this.player.position.distanceTo(this.lounge.dolphinCenter);
+      const zoneCandidates: ReadonlyArray<{
+        zone: GameId;
+        center: THREE.Vector3;
+        radius: number;
+      }> = [
+        { zone: 'slots', center: this.lounge.slotsCenter, radius: this.lounge.slotsInteractRadius },
+        { zone: 'blackjack', center: this.lounge.blackjackCenter, radius: this.lounge.blackjackInteractRadius },
+        { zone: 'roulette', center: this.lounge.rouletteCenter, radius: this.lounge.rouletteInteractRadius },
+        { zone: 'plinko', center: this.lounge.plinkoCenter, radius: this.lounge.plinkoInteractRadius },
+        { zone: 'scratch', center: this.lounge.scratchCenter, radius: this.lounge.scratchInteractRadius },
+        { zone: 'fishrun', center: this.lounge.fishRunCenter, radius: this.lounge.fishRunInteractRadius },
+        { zone: 'dice', center: this.lounge.diceCenter, radius: this.lounge.diceInteractRadius },
+        { zone: 'mines', center: this.lounge.minesCenter, radius: this.lounge.minesInteractRadius },
+        { zone: 'golfdarts', center: this.lounge.golfDartsCenter, radius: this.lounge.golfDartsInteractRadius },
+        { zone: 'boxes', center: this.lounge.boxesCenter, radius: this.lounge.boxesInteractRadius },
+        { zone: 'dolphin', center: this.lounge.dolphinCenter, radius: this.lounge.dolphinInteractRadius },
+        { zone: 'polartower', center: this.lounge.polarTowerCenter, radius: this.lounge.polarTowerInteractRadius },
+        { zone: 'poker', center: this.lounge.pokerTableCenter, radius: this.lounge.pokerInteractRadius },
+      ];
+
       let nextZone: InteractZone = null;
-      if (distSlots <= this.lounge.slotsInteractRadius) {
-        nextZone = 'slots';
-      } else if (distBj <= this.lounge.blackjackInteractRadius) {
-        nextZone = 'blackjack';
-      } else if (distRl <= this.lounge.rouletteInteractRadius) {
-        nextZone = 'roulette';
-      } else if (distPl <= this.lounge.plinkoInteractRadius) {
-        nextZone = 'plinko';
-      } else if (distSc <= this.lounge.scratchInteractRadius) {
-        nextZone = 'scratch';
-      } else if (distFr <= this.lounge.fishRunInteractRadius) {
-        nextZone = 'fishrun';
-      } else if (distDice <= this.lounge.diceInteractRadius) {
-        nextZone = 'dice';
-      } else if (distMines <= this.lounge.minesInteractRadius) {
-        nextZone = 'mines';
-      } else if (distGolfDarts <= this.lounge.golfDartsInteractRadius) {
-        nextZone = 'golfdarts';
-      } else if (distBoxes <= this.lounge.boxesInteractRadius) {
-        nextZone = 'boxes';
-      } else if (distDolphin <= this.lounge.dolphinInteractRadius) {
-        nextZone = 'dolphin';
-      } else if (distPoker <= this.lounge.pokerInteractRadius) {
-        nextZone = 'poker';
+      let bestZoneDist = Infinity;
+      for (const candidate of zoneCandidates) {
+        const dist = this.player.position.distanceTo(candidate.center);
+        if (dist <= candidate.radius && dist < bestZoneDist) {
+          bestZoneDist = dist;
+          nextZone = candidate.zone;
+        }
       }
 
       if (nextZone !== this.activeZone) {
@@ -1542,6 +1619,7 @@ export class CasinoWorld {
       this.mode === 'transition_to_golfdarts' ||
       this.mode === 'transition_to_boxes' ||
       this.mode === 'transition_to_dolphin' ||
+      this.mode === 'transition_to_polartower' ||
       this.mode === 'transition_to_explore'
     ) {
       this.chairHighlightRing.visible = false;
@@ -1577,6 +1655,8 @@ export class CasinoWorld {
           this.mode = 'boxes';
         } else if (this.mode === 'transition_to_dolphin') {
           this.mode = 'dolphin';
+        } else if (this.mode === 'transition_to_polartower') {
+          this.mode = 'polartower';
         } else {
           this.mode = 'explore';
           this.player.syncCameraInstant(this.camera);
@@ -1744,6 +1824,7 @@ export class CasinoWorld {
       );
       this.camera.lookAt(this.currentLook);
     } else if (this.mode === 'mines') {
+      // Minimal mouse parallax so corners and the bottom 5x5 row keep 100% stable framing & raycasting
       const damp = 1 - Math.exp(-dt * 6.0);
       this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
       this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
@@ -1752,17 +1833,19 @@ export class CasinoWorld {
       const rotY = this.lounge.minesTable.group.rotation.y;
       const rightX = Math.cos(rotY);
       const rightZ = -Math.sin(rotY);
+      const fwdX = Math.sin(rotY);
+      const fwdZ = Math.cos(rotY);
       this.lounge.minesTable.getShakeOffset(this.shakeVec);
 
       this.camera.position.set(
-        base.pos.x + rightX * this.smoothParallaxX * 0.09 + this.shakeVec.x,
-        base.pos.y - this.smoothParallaxY * 0.045 + Math.sin(elapsed * 0.7) * 0.006 + this.shakeVec.y,
-        base.pos.z + rightZ * this.smoothParallaxX * 0.09 + this.shakeVec.z
+        base.pos.x + rightX * this.smoothParallaxX * 0.025 + fwdX * this.smoothParallaxY * 0.015 + this.shakeVec.x,
+        base.pos.y + this.shakeVec.y,
+        base.pos.z + rightZ * this.smoothParallaxX * 0.025 + fwdZ * this.smoothParallaxY * 0.015 + this.shakeVec.z
       );
       this.currentLook.set(
-        base.lookAt.x + rightX * this.smoothParallaxX * 0.14 + this.shakeVec.x * 0.5,
-        base.lookAt.y - this.smoothParallaxY * 0.06 + this.shakeVec.y * 0.5,
-        base.lookAt.z + rightZ * this.smoothParallaxX * 0.14 + this.shakeVec.z * 0.5
+        base.lookAt.x + rightX * this.smoothParallaxX * 0.012 + fwdX * this.smoothParallaxY * 0.008 + this.shakeVec.x * 0.45,
+        base.lookAt.y + this.shakeVec.y * 0.45,
+        base.lookAt.z + rightZ * this.smoothParallaxX * 0.012 + fwdZ * this.smoothParallaxY * 0.008 + this.shakeVec.z * 0.45
       );
       this.camera.lookAt(this.currentLook);
     } else if (this.mode === 'golfdarts') {
@@ -1834,6 +1917,29 @@ export class CasinoWorld {
         base.lookAt.x + rightX * this.smoothParallaxX * 0.22 + this.shakeVec.x * 0.5,
         base.lookAt.y - this.smoothParallaxY * 0.09 + this.shakeVec.y * 0.5,
         base.lookAt.z + rightZ * this.smoothParallaxX * 0.22 + this.shakeVec.z * 0.5
+      );
+      this.camera.lookAt(this.currentLook);
+    } else if (this.mode === 'polartower') {
+      // Frontal/slightly inclined view that smoothly climbs vertically with the player
+      const damp = 1 - Math.exp(-dt * 6.0);
+      this.smoothParallaxX += (this.mouseNormX - this.smoothParallaxX) * damp;
+      this.smoothParallaxY += (this.mouseNormY - this.smoothParallaxY) * damp;
+
+      const base = this.lounge.polarTower.getCameraWorld();
+      const rotY = this.lounge.polarTower.group.rotation.y;
+      const rightX = Math.cos(rotY);
+      const rightZ = -Math.sin(rotY);
+      this.lounge.polarTower.getShakeOffset(this.shakeVec);
+
+      this.camera.position.set(
+        base.pos.x + rightX * this.smoothParallaxX * 0.14 + this.shakeVec.x,
+        base.pos.y - this.smoothParallaxY * 0.06 + Math.sin(elapsed * 0.72) * 0.008 + this.shakeVec.y,
+        base.pos.z + rightZ * this.smoothParallaxX * 0.14 + this.shakeVec.z
+      );
+      this.currentLook.set(
+        base.lookAt.x + rightX * this.smoothParallaxX * 0.2 + this.shakeVec.x * 0.5,
+        base.lookAt.y - this.smoothParallaxY * 0.08 + this.shakeVec.y * 0.5,
+        base.lookAt.z + rightZ * this.smoothParallaxX * 0.2 + this.shakeVec.z * 0.5
       );
       this.camera.lookAt(this.currentLook);
     }

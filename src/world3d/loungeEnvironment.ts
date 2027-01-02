@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { Blackjack3DAudioHooks, BlackjackTable3D } from './blackjackTable3D';
 import { Boxes3DAudioHooks, BoxesTable3D } from './boxesTable3D';
+import {
+  ARCTIC_BAR_PLACEMENT,
+  CASINO_ROOM,
+  CASINO_STATIONS,
+  stationCenterVector,
+} from './casinoLayout';
 import { Dice3DAudioHooks, DiceTable3D } from './diceTable3D';
 import { DolphinCrash3DAudioHooks, DolphinCrashBay3D } from './dolphinCrashBay3D';
 import { FishRun3DAudioHooks, FishRunTank3D } from './fishRunTank3D';
@@ -10,11 +16,19 @@ import { MinesTable3D, MinesTableAudioHooks } from './minesTable3D';
 import { PenguinModel } from './penguinModel';
 import { SLOT_SYMBOLS, SlotsEngine } from '../slots/slotsEngine';
 import { Plinko3DAudioHooks, PlinkoBoard3D } from './plinkoBoard3D';
+import { PolarTower3D, PolarTower3DAudioHooks } from './polarTower3D';
 import { PokerTable3D, PokerTable3DAudioHooks } from './pokerTable3D';
 import { Roulette3DAudioHooks, RouletteTable3D } from './rouletteTable3D';
 import { ScratchKiosk3D, ScratchKioskAudioHooks } from './scratchKiosk3D';
 import { SlotMachine3D, SlotMachineAudioHooks } from './slotMachine3D';
-import { AnimatedEntity, Collider, LoungeSceneData } from './types';
+import {
+  AnimatedEntity,
+  Collider,
+  EntityZone,
+  GameId,
+  LoungeSceneData,
+  SlotsNpcController,
+} from './types';
 
 function createMarbleIceTexture(): THREE.CanvasTexture {
   const size = 256;
@@ -47,60 +61,107 @@ function createMarbleIceTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 3);
+  tex.repeat.set(4, 4);
   return tex;
 }
 
-export function buildIcebergLounge(
+function createBeaconRing(
   scene: THREE.Scene,
-  pokerAudioHooks: PokerTable3DAudioHooks = {},
-  slotAudioHooks: SlotMachineAudioHooks = {},
-  blackjackAudioHooks: Blackjack3DAudioHooks = {},
-  rouletteAudioHooks: Roulette3DAudioHooks = {},
-  plinkoAudioHooks: Plinko3DAudioHooks = {},
-  scratchAudioHooks: ScratchKioskAudioHooks = {},
-  fishRunAudioHooks: FishRun3DAudioHooks = {},
-  diceAudioHooks: Dice3DAudioHooks = {},
-  minesAudioHooks: MinesTableAudioHooks = {},
-  golfDartsAudioHooks: GolfDarts3DAudioHooks = {},
-  boxesAudioHooks: Boxes3DAudioHooks = {},
-  dolphinAudioHooks: DolphinCrash3DAudioHooks = {}
-): LoungeSceneData {
-  const colliders: Collider[] = [];
-  const animatedEntities: AnimatedEntity[] = [];
-  const arenaRadius = 14.4;
+  x: number,
+  z: number,
+  color: number,
+  innerRadius = 0.65,
+  outerRadius = 0.82
+): THREE.Mesh {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(innerRadius, outerRadius, 28),
+    new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(x, 0.02, z);
+  scene.add(ring);
+  return ring;
+}
 
-  // Shared ultra-lightweight Lambert/Basic materials (zero PBR fragment overhead)
-  const matIceWall = new THREE.MeshLambertMaterial({ color: 0x0d2638 });
-  const matCeiling = new THREE.MeshLambertMaterial({ color: 0x06131f });
-  const matFrostColumn = new THREE.MeshLambertMaterial({
-    color: 0x7dd3fc,
-    emissive: 0x0c4a6e,
-    emissiveIntensity: 0.35,
-  });
-  const matBrass = new THREE.MeshLambertMaterial({ color: 0xe5b14a });
-  const matDarkWood = new THREE.MeshLambertMaterial({ color: 0x162230 });
-  const matNeonIce = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const matAmberBulb = new THREE.MeshBasicMaterial({ color: 0xfde68a });
-  const matWindowGlass = new THREE.MeshBasicMaterial({
-    color: 0x0b253a,
-    transparent: true,
-    opacity: 0.26,
-    depthWrite: false,
-  });
+interface LoungePalette {
+  matIceWall: THREE.MeshLambertMaterial;
+  matCeiling: THREE.MeshLambertMaterial;
+  matFrostColumn: THREE.MeshLambertMaterial;
+  matBrass: THREE.MeshLambertMaterial;
+  matDarkWood: THREE.MeshLambertMaterial;
+  matNeonIce: THREE.MeshBasicMaterial;
+  matAmberBulb: THREE.MeshBasicMaterial;
+  matWindowGlass: THREE.MeshBasicMaterial;
+  matPromenadeAccent: THREE.MeshBasicMaterial;
+}
 
-  // ===== 1. Floor & Carpeted VIP Center Ring =====
+function createLoungePalette(): LoungePalette {
+  return {
+    matIceWall: new THREE.MeshLambertMaterial({ color: 0x0d2638 }),
+    matCeiling: new THREE.MeshLambertMaterial({ color: 0x06131f }),
+    matFrostColumn: new THREE.MeshLambertMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.35,
+    }),
+    matBrass: new THREE.MeshLambertMaterial({ color: 0xe5b14a }),
+    matDarkWood: new THREE.MeshLambertMaterial({ color: 0x162230 }),
+    matNeonIce: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+    matAmberBulb: new THREE.MeshBasicMaterial({ color: 0xfde68a }),
+    matWindowGlass: new THREE.MeshBasicMaterial({
+      color: 0x0b253a,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    }),
+    matPromenadeAccent: new THREE.MeshBasicMaterial({
+      color: 0x1e4e6e,
+      side: THREE.DoubleSide,
+    }),
+  };
+}
+
+/**
+ * Builds the static octagonal Iceberg Lounge hall, floor, columns, chandelier,
+ * and Arctic Bar into minimal batched draw calls.
+ */
+function buildHallArchitecture(
+  scene: THREE.Scene,
+  palette: LoungePalette,
+  colliders: Collider[]
+): void {
+  const {
+    wallRadius,
+    floorRadius,
+    wallHeight,
+    columnDistance,
+    columnColliderRadius,
+    outerRingInner,
+    outerRingOuter,
+    promenadeRingInner,
+    promenadeRingOuter,
+    vipRingInner,
+    vipRingOuter,
+  } = CASINO_ROOM;
+
+  // Floor slab
   const floorTex = createMarbleIceTexture();
   const floor = new THREE.Mesh(
-    new THREE.CylinderGeometry(16.2, 16.2, 0.2, 8),
+    new THREE.CylinderGeometry(floorRadius, floorRadius, 0.2, 8),
     new THREE.MeshLambertMaterial({ map: floorTex })
   );
   floor.position.y = -0.1;
   freezeStaticObject(floor);
   scene.add(floor);
 
+  // Outer glowing octagonal border ring
   const outerRing = new THREE.Mesh(
-    new THREE.RingGeometry(13.6, 13.78, 8),
+    new THREE.RingGeometry(outerRingInner, outerRingOuter, 8),
     new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       side: THREE.DoubleSide,
@@ -112,28 +173,35 @@ export function buildIcebergLounge(
   freezeStaticObject(outerRing);
   scene.add(outerRing);
 
-  // ===== 2. Batched Octagonal Hall, Columns, Chandelier & Ceiling =====
+  // Batched static architecture (walls, columns, floor inlays, ceiling, chandelier, bar)
   const archBatcher = new StaticMeshBatcher();
-  const wallRadius = 15.6;
-  const wallHeight = 7.4;
   const sideLen = 2 * wallRadius * Math.tan(Math.PI / 8);
 
-  // VIP Brass Ring
-  const vipRingGeo = new THREE.RingGeometry(4.45, 4.62, 40);
-  archBatcher.add(vipRingGeo, matBrass, makeMatrix(0, 0.012, 0, -Math.PI / 2, 0, 0));
+  // Central VIP Brass Ring & Mid-Promenade Walkway Ring
+  const vipRingGeo = new THREE.RingGeometry(vipRingInner, vipRingOuter, 44);
+  archBatcher.add(vipRingGeo, palette.matBrass, makeMatrix(0, 0.012, 0, -Math.PI / 2, 0, 0));
   vipRingGeo.dispose();
 
-  // Reusable architectural primitive geometries
+  const promenadeRingGeo = new THREE.RingGeometry(promenadeRingInner, promenadeRingOuter, 56);
+  archBatcher.add(
+    promenadeRingGeo,
+    palette.matPromenadeAccent,
+    makeMatrix(0, 0.011, 0, -Math.PI / 2, 0, 0)
+  );
+  promenadeRingGeo.dispose();
+
+  // Octagonal walls & corner frost columns
   const baseWallGeo = new THREE.BoxGeometry(sideLen, 1.35, 0.45);
-  const headerWallGeo = new THREE.BoxGeometry(sideLen, 1.2, 0.45);
-  const glassGeo = new THREE.PlaneGeometry(sideLen - 0.6, wallHeight - 2.55);
-  const mullionGeo = new THREE.BoxGeometry(0.12, wallHeight - 2.5, 0.16);
+  const headerWallGeo = new THREE.BoxGeometry(sideLen, 1.25, 0.45);
+  const windowSpanH = wallHeight - 2.6;
+  const glassGeo = new THREE.PlaneGeometry(sideLen - 0.6, windowSpanH);
+  const mullionGeo = new THREE.BoxGeometry(0.12, windowSpanH + 0.05, 0.16);
   const solidWallGeo = new THREE.BoxGeometry(sideLen, wallHeight, 0.45);
-  const neonTrimGeo = new THREE.BoxGeometry(sideLen - 1.2, 0.07, 0.08);
-  const sconceGeo = new THREE.SphereGeometry(0.18, 10, 8);
-  const shaftGeo = new THREE.CylinderGeometry(0.42, 0.48, wallHeight, 6);
-  const colBaseGeo = new THREE.CylinderGeometry(0.62, 0.68, 0.36, 6);
-  const colCapGeo = new THREE.CylinderGeometry(0.66, 0.56, 0.34, 6);
+  const neonTrimGeo = new THREE.BoxGeometry(sideLen - 1.4, 0.08, 0.08);
+  const sconceGeo = new THREE.SphereGeometry(0.2, 10, 8);
+  const shaftGeo = new THREE.CylinderGeometry(0.45, 0.52, wallHeight, 6);
+  const colBaseGeo = new THREE.CylinderGeometry(0.66, 0.72, 0.38, 6);
+  const colCapGeo = new THREE.CylinderGeometry(0.7, 0.6, 0.36, 6);
 
   for (let i = 0; i < 8; i++) {
     const angle = (i * Math.PI) / 4;
@@ -143,36 +211,46 @@ export function buildIcebergLounge(
 
     const isWindowWall = i === 0 || i === 1 || i === 7 || i === 4;
     if (isWindowWall) {
-      archBatcher.add(baseWallGeo, matIceWall, wallM.clone().multiply(makeMatrix(0, 0.675, 0)));
-      archBatcher.add(headerWallGeo, matIceWall, wallM.clone().multiply(makeMatrix(0, wallHeight - 0.6, 0)));
+      archBatcher.add(baseWallGeo, palette.matIceWall, wallM.clone().multiply(makeMatrix(0, 0.675, 0)));
+      archBatcher.add(
+        headerWallGeo,
+        palette.matIceWall,
+        wallM.clone().multiply(makeMatrix(0, wallHeight - 0.625, 0))
+      );
       archBatcher.add(
         glassGeo,
-        matWindowGlass,
-        wallM.clone().multiply(makeMatrix(0, 1.35 + (wallHeight - 2.55) / 2, 0))
+        palette.matWindowGlass,
+        wallM.clone().multiply(makeMatrix(0, 1.35 + windowSpanH / 2, 0))
       );
-      for (const offsetX of [-sideLen * 0.22, sideLen * 0.22]) {
+      for (const offsetX of [-sideLen * 0.24, 0, sideLen * 0.24]) {
         archBatcher.add(
           mullionGeo,
-          matBrass,
-          wallM.clone().multiply(makeMatrix(offsetX, 1.35 + (wallHeight - 2.5) / 2, 0))
+          palette.matBrass,
+          wallM.clone().multiply(makeMatrix(offsetX, 1.35 + windowSpanH / 2, 0))
         );
       }
     } else {
-      archBatcher.add(solidWallGeo, matIceWall, wallM.clone().multiply(makeMatrix(0, wallHeight / 2, 0)));
-      archBatcher.add(neonTrimGeo, matNeonIce, wallM.clone().multiply(makeMatrix(0, 5.4, 0.26)));
-      archBatcher.add(sconceGeo, matAmberBulb, wallM.clone().multiply(makeMatrix(0, 3.6, 0.34)));
+      archBatcher.add(
+        solidWallGeo,
+        palette.matIceWall,
+        wallM.clone().multiply(makeMatrix(0, wallHeight / 2, 0))
+      );
+      archBatcher.add(
+        neonTrimGeo,
+        palette.matNeonIce,
+        wallM.clone().multiply(makeMatrix(0, wallHeight - 2.1, 0.26))
+      );
+      archBatcher.add(sconceGeo, palette.matAmberBulb, wallM.clone().multiply(makeMatrix(0, 4.0, 0.34)));
     }
 
-    // Corner Carved Frost Column
     const colAngle = angle + Math.PI / 8;
-    const colDist = 14.7;
-    const colX = Math.sin(colAngle) * colDist;
-    const colZ = -Math.cos(colAngle) * colDist;
-    archBatcher.add(shaftGeo, matFrostColumn, makeMatrix(colX, wallHeight / 2, colZ));
-    archBatcher.add(colBaseGeo, matBrass, makeMatrix(colX, 0.18, colZ));
-    archBatcher.add(colCapGeo, matBrass, makeMatrix(colX, wallHeight - 0.17, colZ));
+    const colX = Math.sin(colAngle) * columnDistance;
+    const colZ = -Math.cos(colAngle) * columnDistance;
+    archBatcher.add(shaftGeo, palette.matFrostColumn, makeMatrix(colX, wallHeight / 2, colZ));
+    archBatcher.add(colBaseGeo, palette.matBrass, makeMatrix(colX, 0.19, colZ));
+    archBatcher.add(colCapGeo, palette.matBrass, makeMatrix(colX, wallHeight - 0.18, colZ));
 
-    colliders.push({ kind: 'circle', x: colX, z: colZ, radius: 0.85 });
+    colliders.push({ kind: 'circle', x: colX, z: colZ, radius: columnColliderRadius });
   }
 
   baseWallGeo.dispose();
@@ -187,104 +265,90 @@ export function buildIcebergLounge(
   colCapGeo.dispose();
 
   // Vaulted Ceiling
-  const ceilingGeo = new THREE.CylinderGeometry(16.2, 16.2, 0.3, 8);
-  archBatcher.add(ceilingGeo, matCeiling, makeMatrix(0, wallHeight + 0.15, 0));
+  const ceilingGeo = new THREE.CylinderGeometry(floorRadius, floorRadius, 0.3, 8);
+  archBatcher.add(ceilingGeo, palette.matCeiling, makeMatrix(0, wallHeight + 0.15, 0));
   ceilingGeo.dispose();
 
-  // Centerpiece Chandelier (batched into same brass/bulb draw calls!)
-  const rodGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8);
-  archBatcher.add(rodGeo, matBrass, makeMatrix(0, 6.3, 0));
+  // Centerpiece Chandelier (proportioned to the 8.4m hall)
+  const chandelierY = wallHeight - 2.5;
+  const rodLen = wallHeight - chandelierY;
+  const rodGeo = new THREE.CylinderGeometry(0.055, 0.055, rodLen, 8);
+  archBatcher.add(rodGeo, palette.matBrass, makeMatrix(0, chandelierY + rodLen / 2, 0));
   rodGeo.dispose();
 
-  const haloGeo = new THREE.TorusGeometry(1.45, 0.07, 8, 28);
-  archBatcher.add(haloGeo, matBrass, makeMatrix(0, 5.2, 0, Math.PI / 2, 0, 0));
+  const haloRadius = 1.85;
+  const haloGeo = new THREE.TorusGeometry(haloRadius, 0.075, 8, 32);
+  archBatcher.add(haloGeo, palette.matBrass, makeMatrix(0, chandelierY, 0, Math.PI / 2, 0, 0));
   haloGeo.dispose();
 
-  const bulbGeo = new THREE.SphereGeometry(0.14, 8, 8);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    archBatcher.add(bulbGeo, matAmberBulb, makeMatrix(Math.cos(a) * 1.45, 5.1, Math.sin(a) * 1.45));
+  const bulbGeo = new THREE.SphereGeometry(0.15, 8, 8);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    archBatcher.add(
+      bulbGeo,
+      palette.matAmberBulb,
+      makeMatrix(Math.cos(a) * haloRadius, chandelierY - 0.1, Math.sin(a) * haloRadius)
+    );
   }
   bulbGeo.dispose();
 
-  // Static Arctic Bar structure (batched!)
-  const barM = makeMatrix(-9.2, 0, -5.8, 0, Math.PI / 5, 0);
+  // Static Arctic Bar structure (WNW alcove, facing center)
+  const barM = makeMatrix(
+    ARCTIC_BAR_PLACEMENT.x,
+    0,
+    ARCTIC_BAR_PLACEMENT.z,
+    0,
+    ARCTIC_BAR_PLACEMENT.rotationY,
+    0
+  );
   const counterBodyGeo = new THREE.BoxGeometry(5.6, 1.15, 1.1);
-  archBatcher.add(counterBodyGeo, matIceWall, barM.clone().multiply(makeMatrix(0, 0.575, 0)));
+  archBatcher.add(counterBodyGeo, palette.matIceWall, barM.clone().multiply(makeMatrix(0, 0.575, 0)));
   counterBodyGeo.dispose();
 
   const counterTopGeo = new THREE.BoxGeometry(5.85, 0.12, 1.32);
-  archBatcher.add(counterTopGeo, matFrostColumn, barM.clone().multiply(makeMatrix(0, 1.21, 0)));
+  archBatcher.add(counterTopGeo, palette.matFrostColumn, barM.clone().multiply(makeMatrix(0, 1.21, 0)));
   counterTopGeo.dispose();
 
   const barNeonGeo = new THREE.BoxGeometry(5.5, 0.06, 0.06);
-  archBatcher.add(barNeonGeo, matAmberBulb, barM.clone().multiply(makeMatrix(0, 1.12, 0.58)));
+  archBatcher.add(barNeonGeo, palette.matAmberBulb, barM.clone().multiply(makeMatrix(0, 1.12, 0.58)));
   barNeonGeo.dispose();
 
   const stoolPedGeo = new THREE.CylinderGeometry(0.05, 0.14, 0.72, 8);
   const stoolTopGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.09, 12);
   for (const sx of [-1.8, 0, 1.8]) {
-    archBatcher.add(stoolPedGeo, matBrass, barM.clone().multiply(makeMatrix(sx, 0.36, 1.15)));
-    archBatcher.add(stoolTopGeo, matDarkWood, barM.clone().multiply(makeMatrix(sx, 0.75, 1.15)));
+    archBatcher.add(stoolPedGeo, palette.matBrass, barM.clone().multiply(makeMatrix(sx, 0.36, 1.15)));
+    archBatcher.add(stoolTopGeo, palette.matDarkWood, barM.clone().multiply(makeMatrix(sx, 0.75, 1.15)));
   }
   stoolPedGeo.dispose();
   stoolTopGeo.dispose();
 
-  // Build ALL static hall + chandelier + bar geometry into just ~7 draw calls!
   archBatcher.buildInto(scene);
+  colliders.push(ARCTIC_BAR_PLACEMENT.collider);
+}
 
-  // ===== 4. Ultra-Lightweight Lighting Rig (1 Hemisphere + 1 Directional, ZERO shadows / PointLights) =====
-  const hemiLight = new THREE.HemisphereLight(0xbde8ff, 0x10283d, 1.45);
-  scene.add(hemiLight);
+interface SlotsBankBundle {
+  heroSlot: SlotMachine3D;
+  slotsCenter: THREE.Vector3;
+  slotsStandPos: THREE.Vector3;
+  slotsCameraPos: THREE.Vector3;
+  slotsCameraLookAt: THREE.Vector3;
+  slotsBeaconRing: THREE.Mesh;
+  slotsNpcController: SlotsNpcController;
+}
 
-  const keyDirLight = new THREE.DirectionalLight(0xffe6ba, 1.15);
-  keyDirLight.position.set(4, 10, 6);
-  keyDirLight.castShadow = false;
-  scene.add(keyDirLight);
+function buildSlotsBank(
+  scene: THREE.Scene,
+  matBrass: THREE.MeshLambertMaterial,
+  slotAudioHooks: SlotMachineAudioHooks,
+  colliders: Collider[],
+  animatedEntities: AnimatedEntity[]
+): SlotsBankBundle {
+  const placement = CASINO_STATIONS.slots;
+  const slotsCenter = stationCenterVector('slots');
 
-  // Kept disabled to satisfy LoungeSceneData interface with zero shader/shadow cost
-  const tableSpot = new THREE.SpotLight(0xffd89b, 0, 1);
-  tableSpot.visible = false;
-  tableSpot.castShadow = false;
-
-  // ===== 5. Centerpiece: Interactive 3D Texas Hold'em Poker Table =====
-  const tableCenter = new THREE.Vector3(0, 0, 0);
-  const pokerTable = new PokerTable3D(pokerAudioHooks);
-  scene.add(pokerTable.group);
-
-  colliders.push({ kind: 'box', minX: -3.25, maxX: 3.25, minZ: -2.25, maxZ: 2.25 });
-  colliders.push(...pokerTable.getBotColliders());
-
-  animatedEntities.push({
-    zone: 'poker',
-    update: (elapsed, dt) => {
-      pokerTable.update(elapsed, dt);
-    },
-  });
-
-  const pokerSeatPos = new THREE.Vector3(0, 0, 2.75);
-
-  const beaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.68, 0.86, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0xf5b841,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
-  );
-  beaconRing.rotation.x = -Math.PI / 2;
-  beaconRing.position.set(0, 0.02, 3.85);
-  scene.add(beaconRing);
-
-  // ===== 6. Arctic Bar Collider (decorative bottles & bartender removed for max performance) =====
-  colliders.push({ kind: 'circle', x: -9.2, z: -5.8, radius: 3.15 });
-
-  // ===== 7. Interactive Glacial Slots Bank (East Side) =====
-  const slotsCenter = new THREE.Vector3(10.2, 0, -2.2);
   const slotsBank = new THREE.Group();
   slotsBank.position.copy(slotsCenter);
-  slotsBank.rotation.y = -Math.PI / 2;
+  slotsBank.rotation.y = placement.rotationY;
 
   const leftSlot = new SlotMachine3D({}, false);
   leftSlot.group.position.set(-1.55, 0, 0);
@@ -330,7 +394,7 @@ export function buildIcebergLounge(
   const slotNpcMachines = [leftSlot, rightSlot];
   slotsBank.add(leftSlotNpc.group, rightSlotNpc.group);
 
-  const slotsNpcController = {
+  const slotsNpcController: SlotsNpcController = {
     getNpcSeats: () => slotNpcMeta.map((m) => ({ ...m })),
     setNpcOccupied: (seatIndex: number, occupied: boolean) => {
       const meta = slotNpcMeta[seatIndex];
@@ -372,20 +436,21 @@ export function buildIcebergLounge(
   };
 
   scene.add(slotsBank);
-  colliders.push({ kind: 'box', minX: 9.45, maxX: 11.1, minZ: -4.55, maxZ: 0.15 });
+  slotsBank.updateMatrixWorld(true);
+  colliders.push(placement.collider);
 
-  const slotsBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  // Derive beacon, stand, and camera coordinates directly from the bank's world transform
+  const beaconWorld = new THREE.Vector3(0, 0, 1.75).applyMatrix4(slotsBank.matrixWorld);
+  const slotsStandPos = new THREE.Vector3(0, 0, 2.3).applyMatrix4(slotsBank.matrixWorld);
+  const slotsCameraPos = new THREE.Vector3(0, 1.56, 2.65).applyMatrix4(slotsBank.matrixWorld);
+  const slotsCameraLookAt = new THREE.Vector3(0, 1.48, 0.1).applyMatrix4(slotsBank.matrixWorld);
+
+  const slotsBeaconRing = createBeaconRing(
+    scene,
+    beaconWorld.x,
+    beaconWorld.z,
+    placement.beaconColor
   );
-  slotsBeaconRing.rotation.x = -Math.PI / 2;
-  slotsBeaconRing.position.set(8.45, 0.02, -2.2);
-  scene.add(slotsBeaconRing);
 
   animatedEntities.push({
     zone: 'slots',
@@ -398,355 +463,266 @@ export function buildIcebergLounge(
     },
   });
 
-  // ===== 8. VIP Blackjack 3D Table (South-West) =====
-  const blackjackCenter = new THREE.Vector3(-7.6, 0, 5.2);
-  const blackjackTable = new BlackjackTable3D(blackjackAudioHooks);
-  blackjackTable.group.position.copy(blackjackCenter);
-  blackjackTable.group.rotation.y = Math.PI * 0.72;
-  scene.add(blackjackTable.group);
-  colliders.push({ kind: 'circle', x: blackjackCenter.x, z: blackjackCenter.z, radius: 2.55 });
+  return {
+    heroSlot,
+    slotsCenter,
+    slotsStandPos,
+    slotsCameraPos,
+    slotsCameraLookAt,
+    slotsBeaconRing,
+    slotsNpcController,
+  };
+}
 
-  const bjStandWorld = blackjackTable.getStandPosWorld().pos;
-  const blackjackBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0x10b981,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
-  );
-  blackjackBeaconRing.rotation.x = -Math.PI / 2;
-  blackjackBeaconRing.position.set(bjStandWorld.x, 0.02, bjStandWorld.z);
-  scene.add(blackjackBeaconRing);
+interface MountableStation {
+  group: THREE.Group;
+  getStandPosWorld: () => { pos: THREE.Vector3 };
+  update: (elapsed: number, dt: number) => void;
+}
+
+/**
+ * Places a perimeter 3D station using CASINO_STATIONS, registers its collider,
+ * creates its floor beacon ring, and hooks its animation update.
+ */
+function mountPerimeterStation<T extends MountableStation>(
+  scene: THREE.Scene,
+  gameId: Exclude<GameId, 'poker' | 'slots'>,
+  station: T,
+  colliders: Collider[],
+  animatedEntities: AnimatedEntity[]
+): { station: T; center: THREE.Vector3; interactRadius: number; beaconRing: THREE.Mesh } {
+  const placement = CASINO_STATIONS[gameId];
+  const center = stationCenterVector(gameId);
+
+  station.group.position.copy(center);
+  station.group.rotation.y = placement.rotationY;
+  scene.add(station.group);
+  colliders.push(placement.collider);
+
+  const standWorld = station.getStandPosWorld().pos;
+  const beaconRing = createBeaconRing(scene, standWorld.x, standWorld.z, placement.beaconColor);
 
   animatedEntities.push({
-    zone: 'blackjack',
+    zone: gameId as EntityZone,
     update: (elapsed, dt) => {
-      blackjackTable.update(elapsed, dt);
+      station.update(elapsed, dt);
     },
   });
 
-  // ===== 8b. VIP Glacial Roulette 3D Table (South-East) =====
-  const rouletteCenter = new THREE.Vector3(7.4, 0, 5.5);
-  const rouletteTable = new RouletteTable3D(rouletteAudioHooks);
-  rouletteTable.group.position.copy(rouletteCenter);
-  rouletteTable.group.rotation.y = -Math.PI * 0.72;
-  scene.add(rouletteTable.group);
-  colliders.push({ kind: 'circle', x: rouletteCenter.x, z: rouletteCenter.z, radius: 2.65 });
+  return {
+    station,
+    center,
+    interactRadius: placement.interactRadius,
+    beaconRing,
+  };
+}
 
-  const rlStandWorld = rouletteTable.getStandPosWorld().pos;
-  const rouletteBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0xe11d48,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
-  );
-  rouletteBeaconRing.rotation.x = -Math.PI / 2;
-  rouletteBeaconRing.position.set(rlStandWorld.x, 0.02, rlStandWorld.z);
-  scene.add(rouletteBeaconRing);
+export function buildIcebergLounge(
+  scene: THREE.Scene,
+  pokerAudioHooks: PokerTable3DAudioHooks = {},
+  slotAudioHooks: SlotMachineAudioHooks = {},
+  blackjackAudioHooks: Blackjack3DAudioHooks = {},
+  rouletteAudioHooks: Roulette3DAudioHooks = {},
+  plinkoAudioHooks: Plinko3DAudioHooks = {},
+  scratchAudioHooks: ScratchKioskAudioHooks = {},
+  fishRunAudioHooks: FishRun3DAudioHooks = {},
+  diceAudioHooks: Dice3DAudioHooks = {},
+  minesAudioHooks: MinesTableAudioHooks = {},
+  golfDartsAudioHooks: GolfDarts3DAudioHooks = {},
+  boxesAudioHooks: Boxes3DAudioHooks = {},
+  dolphinAudioHooks: DolphinCrash3DAudioHooks = {},
+  polarTowerAudioHooks: PolarTower3DAudioHooks = {}
+): LoungeSceneData {
+  const colliders: Collider[] = [];
+  const animatedEntities: AnimatedEntity[] = [];
+  const palette = createLoungePalette();
+
+  // ===== 1. Octagonal Hall, Floor, Columns, Chandelier & Arctic Bar =====
+  buildHallArchitecture(scene, palette, colliders);
+
+  // ===== 2. Ultra-Lightweight Lighting Rig (1 Hemisphere + 1 Directional, ZERO shadows / PointLights) =====
+  const hemiLight = new THREE.HemisphereLight(0xbde8ff, 0x10283d, 1.45);
+  scene.add(hemiLight);
+
+  const keyDirLight = new THREE.DirectionalLight(0xffe6ba, 1.15);
+  keyDirLight.position.set(6, 12, 8);
+  keyDirLight.castShadow = false;
+  scene.add(keyDirLight);
+
+  // Kept disabled to satisfy LoungeSceneData interface with zero shader/shadow cost
+  const tableSpot = new THREE.SpotLight(0xffd89b, 0, 1);
+  tableSpot.visible = false;
+  tableSpot.castShadow = false;
+
+  // ===== 3. Centerpiece: Interactive 3D Texas Hold'em Poker Table =====
+  const pokerPlacement = CASINO_STATIONS.poker;
+  const pokerTableCenter = stationCenterVector('poker');
+  const pokerTable = new PokerTable3D(pokerAudioHooks);
+  scene.add(pokerTable.group);
+
+  colliders.push(pokerPlacement.collider);
+  colliders.push(...pokerTable.getBotColliders());
 
   animatedEntities.push({
-    zone: 'roulette',
+    zone: 'poker',
     update: (elapsed, dt) => {
-      rouletteTable.update(elapsed, dt);
+      pokerTable.update(elapsed, dt);
     },
   });
 
-  // ===== 8c. Grand VIP Glacial Plinko 3D Wall (North) =====
-  const plinkoCenter = new THREE.Vector3(0, 0, -11.4);
-  const plinkoBoard = new PlinkoBoard3D(plinkoAudioHooks);
-  plinkoBoard.group.position.copy(plinkoCenter);
-  scene.add(plinkoBoard.group);
-  colliders.push({ kind: 'box', minX: -2.4, maxX: 2.4, minZ: -12.3, maxZ: -10.5 });
+  const pokerSeatPos = new THREE.Vector3(0, 0, 2.75);
+  const beaconRing = createBeaconRing(scene, 0, 3.85, pokerPlacement.beaconColor, 0.68, 0.86);
 
-  const plStandWorld = plinkoBoard.getStandPosWorld().pos;
-  const plinkoBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0xa78bfa,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  // ===== 4. Perimeter Stations (Symmetric 12-Slot Clock-Face Ring) =====
+  const slots = buildSlotsBank(
+    scene,
+    palette.matBrass,
+    slotAudioHooks,
+    colliders,
+    animatedEntities
   );
-  plinkoBeaconRing.rotation.x = -Math.PI / 2;
-  plinkoBeaconRing.position.set(plStandWorld.x, 0.02, plStandWorld.z);
-  scene.add(plinkoBeaconRing);
 
-  animatedEntities.push({
-    zone: 'plinko',
-    update: (elapsed, dt) => {
-      plinkoBoard.update(elapsed, dt);
-    },
-  });
-
-  // ===== 8d. Glacial Scratch 3D Ticket Kiosk (West) =====
-  const scratchCenter = new THREE.Vector3(-11.0, 0, 0.0);
-  const scratchKiosk = new ScratchKiosk3D(scratchAudioHooks);
-  scratchKiosk.group.position.copy(scratchCenter);
-  scratchKiosk.group.rotation.y = Math.PI / 2;
-  scene.add(scratchKiosk.group);
-  colliders.push({ kind: 'box', minX: -12.1, maxX: -10.1, minZ: -1.85, maxZ: 1.85 });
-
-  const scStandWorld = scratchKiosk.getStandPosWorld().pos;
-  const scratchBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  const plinko = mountPerimeterStation(
+    scene,
+    'plinko',
+    new PlinkoBoard3D(plinkoAudioHooks),
+    colliders,
+    animatedEntities
   );
-  scratchBeaconRing.rotation.x = -Math.PI / 2;
-  scratchBeaconRing.position.set(scStandWorld.x, 0.02, scStandWorld.z);
-  scene.add(scratchBeaconRing);
-
-  animatedEntities.push({
-    zone: 'scratch',
-    update: (elapsed, dt) => {
-      scratchKiosk.update(elapsed, dt);
-    },
-  });
-
-  // ===== 8e. Interactive Glacial Fish Run 3D Channel (North-East) =====
-  const fishRunCenter = new THREE.Vector3(8.0, 0, -8.8);
-  const fishRunTank = new FishRunTank3D(fishRunAudioHooks);
-  fishRunTank.group.position.copy(fishRunCenter);
-  fishRunTank.group.rotation.y = -Math.PI / 4;
-  scene.add(fishRunTank.group);
-  colliders.push({ kind: 'circle', x: fishRunCenter.x, z: fishRunCenter.z, radius: 2.35 });
-
-  const frStandWorld = fishRunTank.getStandPosWorld().pos;
-  const fishRunBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0x2dd4bf,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  const fishRun = mountPerimeterStation(
+    scene,
+    'fishrun',
+    new FishRunTank3D(fishRunAudioHooks),
+    colliders,
+    animatedEntities
   );
-  fishRunBeaconRing.rotation.x = -Math.PI / 2;
-  fishRunBeaconRing.position.set(frStandWorld.x, 0.02, frStandWorld.z);
-  scene.add(fishRunBeaconRing);
-
-  animatedEntities.push({
-    zone: 'fishrun',
-    update: (elapsed, dt) => {
-      fishRunTank.update(elapsed, dt);
-    },
-  });
-
-  // ===== 8f. Glacial Dice 3D Digital Console (North-North-West) =====
-  const diceCenter = new THREE.Vector3(-5.2, 0, -10.0);
-  const diceTable = new DiceTable3D(diceAudioHooks);
-  diceTable.group.position.copy(diceCenter);
-  diceTable.group.rotation.y = 0.44;
-  scene.add(diceTable.group);
-  colliders.push({ kind: 'circle', x: diceCenter.x, z: diceCenter.z, radius: 1.9 });
-
-  const diceStandWorld = diceTable.getStandPosWorld().pos;
-  const diceBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0x34d399,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  const dice = mountPerimeterStation(
+    scene,
+    'dice',
+    new DiceTable3D(diceAudioHooks),
+    colliders,
+    animatedEntities
   );
-  diceBeaconRing.rotation.x = -Math.PI / 2;
-  diceBeaconRing.position.set(diceStandWorld.x, 0.02, diceStandWorld.z);
-  scene.add(diceBeaconRing);
-
-  animatedEntities.push({
-    zone: 'dice',
-    update: (elapsed, dt) => {
-      diceTable.update(elapsed, dt);
-    },
-  });
-
-  // ===== 8g. Glacial Mines 3D Buscaminas Console (South-South-East) =====
-  const minesCenter = new THREE.Vector3(5.6, 0, 10.5);
-  const minesTable = new MinesTable3D(minesAudioHooks);
-  minesTable.group.position.copy(minesCenter);
-  minesTable.group.rotation.y = -Math.PI * 0.84;
-  scene.add(minesTable.group);
-  colliders.push({ kind: 'circle', x: minesCenter.x, z: minesCenter.z, radius: 2.0 });
-
-  const minesStandWorld = minesTable.getStandPosWorld().pos;
-  const minesBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  const dolphin = mountPerimeterStation(
+    scene,
+    'dolphin',
+    new DolphinCrashBay3D(dolphinAudioHooks),
+    colliders,
+    animatedEntities
   );
-  minesBeaconRing.rotation.x = -Math.PI / 2;
-  minesBeaconRing.position.set(minesStandWorld.x, 0.02, minesStandWorld.z);
-  scene.add(minesBeaconRing);
-
-  animatedEntities.push({
-    zone: 'mines',
-    update: (elapsed, dt) => {
-      minesTable.update(elapsed, dt);
-    },
-  });
-
-  // ===== 8h. Glacial Golf & Darts 3D Precision Zone (South-South-West) =====
-  const golfDartsCenter = new THREE.Vector3(-5.0, 0, 10.4);
-  const golfDartsZone = new GolfDartsZone3D(golfDartsAudioHooks);
-  golfDartsZone.group.position.copy(golfDartsCenter);
-  golfDartsZone.group.rotation.y = Math.PI * 0.85;
-  scene.add(golfDartsZone.group);
-  colliders.push({ kind: 'circle', x: golfDartsCenter.x, z: golfDartsCenter.z, radius: 2.15 });
-
-  const gdStandWorld = golfDartsZone.getStandPosWorld().pos;
-  const golfDartsBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  const roulette = mountPerimeterStation(
+    scene,
+    'roulette',
+    new RouletteTable3D(rouletteAudioHooks),
+    colliders,
+    animatedEntities
   );
-  golfDartsBeaconRing.rotation.x = -Math.PI / 2;
-  golfDartsBeaconRing.position.set(gdStandWorld.x, 0.02, gdStandWorld.z);
-  scene.add(golfDartsBeaconRing);
-
-  animatedEntities.push({
-    zone: 'golfdarts',
-    update: (elapsed, dt) => {
-      golfDartsZone.update(elapsed, dt);
-    },
-  });
-
-  // ===== 8i. Glacial Boxes 3D Surprise Showcase (South) =====
-  const boxesCenter = new THREE.Vector3(0.0, 0, 11.2);
-  const boxesTable = new BoxesTable3D(boxesAudioHooks);
-  boxesTable.group.position.copy(boxesCenter);
-  boxesTable.group.rotation.y = Math.PI;
-  scene.add(boxesTable.group);
-  colliders.push({ kind: 'circle', x: boxesCenter.x, z: boxesCenter.z, radius: 1.95 });
-
-  const bxStandWorld = boxesTable.getStandPosWorld().pos;
-  const boxesBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0xf5b841,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  const boxes = mountPerimeterStation(
+    scene,
+    'boxes',
+    new BoxesTable3D(boxesAudioHooks),
+    colliders,
+    animatedEntities
   );
-  boxesBeaconRing.rotation.x = -Math.PI / 2;
-  boxesBeaconRing.position.set(bxStandWorld.x, 0.02, bxStandWorld.z);
-  scene.add(boxesBeaconRing);
-
-  animatedEntities.push({
-    zone: 'boxes',
-    update: (elapsed, dt) => {
-      boxesTable.update(elapsed, dt);
-    },
-  });
-
-  // ===== 8j. Dolphin Crash 3D Panoramic Aquatic Bay (East-South-East) =====
-  const dolphinCenter = new THREE.Vector3(11.4, 0, 2.6);
-  const dolphinCrashBay = new DolphinCrashBay3D(dolphinAudioHooks);
-  dolphinCrashBay.group.position.copy(dolphinCenter);
-  dolphinCrashBay.group.rotation.y = -Math.PI * 0.6;
-  scene.add(dolphinCrashBay.group);
-  colliders.push({ kind: 'circle', x: dolphinCenter.x, z: dolphinCenter.z, radius: 2.35 });
-
-  const dcStandWorld = dolphinCrashBay.getStandPosWorld().pos;
-  const dolphinBeaconRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.82, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-    })
+  const blackjack = mountPerimeterStation(
+    scene,
+    'blackjack',
+    new BlackjackTable3D(blackjackAudioHooks),
+    colliders,
+    animatedEntities
   );
-  dolphinBeaconRing.rotation.x = -Math.PI / 2;
-  dolphinBeaconRing.position.set(dcStandWorld.x, 0.02, dcStandWorld.z);
-  scene.add(dolphinBeaconRing);
+  const golfDarts = mountPerimeterStation(
+    scene,
+    'golfdarts',
+    new GolfDartsZone3D(golfDartsAudioHooks),
+    colliders,
+    animatedEntities
+  );
+  const scratch = mountPerimeterStation(
+    scene,
+    'scratch',
+    new ScratchKiosk3D(scratchAudioHooks),
+    colliders,
+    animatedEntities
+  );
+  const mines = mountPerimeterStation(
+    scene,
+    'mines',
+    new MinesTable3D(minesAudioHooks),
+    colliders,
+    animatedEntities
+  );
+  const polarTower = mountPerimeterStation(
+    scene,
+    'polartower',
+    new PolarTower3D(polarTowerAudioHooks),
+    colliders,
+    animatedEntities
+  );
 
-  animatedEntities.push({
-    zone: 'dolphin',
-    update: (elapsed, dt) => {
-      dolphinCrashBay.update(elapsed, dt);
-    },
-  });
-
-  // ===== 9. Roaming ambient penguins & per-frame beacon pulses removed for max performance =====
   return {
     colliders,
-    arenaRadius,
+    arenaRadius: CASINO_ROOM.arenaRadius,
     animatedEntities,
     tableSpot,
     pokerTable,
-    pokerTableCenter: tableCenter,
-    pokerInteractRadius: 5.3,
+    pokerTableCenter,
+    pokerInteractRadius: pokerPlacement.interactRadius,
     pokerSeatPos,
     pokerCameraPos: new THREE.Vector3(0, 2.52, 3.22),
     pokerCameraLookAt: new THREE.Vector3(0, 1.06, -0.22),
     beaconRing,
-    slotMachine: heroSlot,
-    slotsCenter,
-    slotsInteractRadius: 4.3,
-    slotsStandPos: new THREE.Vector3(7.9, 0, -2.2),
-    slotsCameraPos: new THREE.Vector3(7.55, 1.56, -2.2),
-    slotsCameraLookAt: new THREE.Vector3(10.1, 1.48, -2.2),
-    slotsBeaconRing,
-    slotsNpcController,
-    blackjackTable,
-    blackjackCenter,
-    blackjackInteractRadius: 4.9,
-    blackjackBeaconRing,
-    rouletteTable,
-    rouletteCenter,
-    rouletteInteractRadius: 5.1,
-    rouletteBeaconRing,
-    plinkoBoard,
-    plinkoCenter,
-    plinkoInteractRadius: 4.9,
-    plinkoBeaconRing,
-    scratchKiosk,
-    scratchCenter,
-    scratchInteractRadius: 4.5,
-    scratchBeaconRing,
-    fishRunTank,
-    fishRunCenter,
-    fishRunInteractRadius: 4.7,
-    fishRunBeaconRing,
-    diceTable,
-    diceCenter,
-    diceInteractRadius: 4.5,
-    diceBeaconRing,
-    minesTable,
-    minesCenter,
-    minesInteractRadius: 4.6,
-    minesBeaconRing,
-    golfDartsZone,
-    golfDartsCenter,
-    golfDartsInteractRadius: 4.7,
-    golfDartsBeaconRing,
-    boxesTable,
-    boxesCenter,
-    boxesInteractRadius: 4.4,
-    boxesBeaconRing,
-    dolphinCrashBay,
-    dolphinCenter,
-    dolphinInteractRadius: 4.7,
-    dolphinBeaconRing,
+    slotMachine: slots.heroSlot,
+    slotsCenter: slots.slotsCenter,
+    slotsInteractRadius: CASINO_STATIONS.slots.interactRadius,
+    slotsStandPos: slots.slotsStandPos,
+    slotsCameraPos: slots.slotsCameraPos,
+    slotsCameraLookAt: slots.slotsCameraLookAt,
+    slotsBeaconRing: slots.slotsBeaconRing,
+    slotsNpcController: slots.slotsNpcController,
+    blackjackTable: blackjack.station,
+    blackjackCenter: blackjack.center,
+    blackjackInteractRadius: blackjack.interactRadius,
+    blackjackBeaconRing: blackjack.beaconRing,
+    rouletteTable: roulette.station,
+    rouletteCenter: roulette.center,
+    rouletteInteractRadius: roulette.interactRadius,
+    rouletteBeaconRing: roulette.beaconRing,
+    plinkoBoard: plinko.station,
+    plinkoCenter: plinko.center,
+    plinkoInteractRadius: plinko.interactRadius,
+    plinkoBeaconRing: plinko.beaconRing,
+    scratchKiosk: scratch.station,
+    scratchCenter: scratch.center,
+    scratchInteractRadius: scratch.interactRadius,
+    scratchBeaconRing: scratch.beaconRing,
+    fishRunTank: fishRun.station,
+    fishRunCenter: fishRun.center,
+    fishRunInteractRadius: fishRun.interactRadius,
+    fishRunBeaconRing: fishRun.beaconRing,
+    diceTable: dice.station,
+    diceCenter: dice.center,
+    diceInteractRadius: dice.interactRadius,
+    diceBeaconRing: dice.beaconRing,
+    minesTable: mines.station,
+    minesCenter: mines.center,
+    minesInteractRadius: mines.interactRadius,
+    minesBeaconRing: mines.beaconRing,
+    golfDartsZone: golfDarts.station,
+    golfDartsCenter: golfDarts.center,
+    golfDartsInteractRadius: golfDarts.interactRadius,
+    golfDartsBeaconRing: golfDarts.beaconRing,
+    boxesTable: boxes.station,
+    boxesCenter: boxes.center,
+    boxesInteractRadius: boxes.interactRadius,
+    boxesBeaconRing: boxes.beaconRing,
+    dolphinCrashBay: dolphin.station,
+    dolphinCenter: dolphin.center,
+    dolphinInteractRadius: dolphin.interactRadius,
+    dolphinBeaconRing: dolphin.beaconRing,
+    polarTower: polarTower.station,
+    polarTowerCenter: polarTower.center,
+    polarTowerInteractRadius: polarTower.interactRadius,
+    polarTowerBeaconRing: polarTower.beaconRing,
   };
 }

@@ -7,6 +7,7 @@ import type { FishRunTank3D } from './fishRunTank3D';
 import type { GolfDartsZone3D } from './golfDartsZone3D';
 import type { MinesTable3D } from './minesTable3D';
 import type { PlinkoBoard3D } from './plinkoBoard3D';
+import type { PolarTower3D } from './polarTower3D';
 import type { PokerTable3D } from './pokerTable3D';
 import type { RouletteTable3D } from './rouletteTable3D';
 import type { ScratchKiosk3D } from './scratchKiosk3D';
@@ -38,6 +39,8 @@ export type WorldMode =
   | 'dolphin'
   | 'transition_to_boxes'
   | 'boxes'
+  | 'transition_to_polartower'
+  | 'polartower'
   | 'transition_to_explore';
 
 export type GameId =
@@ -52,7 +55,8 @@ export type GameId =
   | 'mines'
   | 'golfdarts'
   | 'dolphin'
-  | 'boxes';
+  | 'boxes'
+  | 'polartower';
 
 export type InteractZone = GameId | null;
 
@@ -105,7 +109,8 @@ export type EntityZone =
   | 'mines'
   | 'golfdarts'
   | 'dolphin'
-  | 'boxes';
+  | 'boxes'
+  | 'polartower';
 
 export interface AnimatedEntity {
   zone?: EntityZone;
@@ -185,4 +190,8 @@ export interface LoungeSceneData {
   boxesCenter: THREE.Vector3;
   boxesInteractRadius: number;
   boxesBeaconRing: THREE.Mesh;
+  polarTower: PolarTower3D;
+  polarTowerCenter: THREE.Vector3;
+  polarTowerInteractRadius: number;
+  polarTowerBeaconRing: THREE.Mesh;
 }

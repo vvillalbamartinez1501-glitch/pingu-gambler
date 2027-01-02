@@ -3390,6 +3390,11 @@ body.perf-reduced-blur .scratch-active-bar {
 }
 
 /* ===== Glacial Mines 3D HUD ===== */
+.mines-overlay {
+  display: flex;
+  flex-direction: column;
+}
+
 .mines-top-strip {
   position: relative;
   z-index: 20;

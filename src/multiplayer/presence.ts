@@ -16,7 +16,8 @@ export type PlayerActivity =
   | 'pachinko'
   | 'penalties'
   | 'boxes'
-  | 'golf_darts';
+  | 'golf_darts'
+  | 'polar_tower';
 
 export type PlayerAnimState = 'idle' | 'waddle' | 'playing' | 'win' | 'lose';
 
@@ -58,6 +59,7 @@ export const ALL_PLAYER_ACTIVITIES: readonly PlayerActivity[] = [
   'penalties',
   'boxes',
   'golf_darts',
+  'polar_tower',
 ] as const;
 
 export const ACTIVITY_LABELS: Record<PlayerActivity, string> = {
@@ -76,6 +78,7 @@ export const ACTIVITY_LABELS: Record<PlayerActivity, string> = {
   penalties: 'Penaltis',
   boxes: 'Cajas',
   golf_darts: 'Golf & Darts',
+  polar_tower: 'Torre Oso Polar',
 };
 
 export function getActivityLabel(activity: PlayerActivity): string {
@@ -130,6 +133,9 @@ export function worldModeToActivity(mode: WorldMode): PlayerActivity {
     case 'golfdarts':
     case 'transition_to_golfdarts':
       return 'golf_darts';
+    case 'polartower':
+    case 'transition_to_polartower':
+      return 'polar_tower';
     default:
       return 'roaming';
   }

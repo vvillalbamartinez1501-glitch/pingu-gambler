@@ -79,23 +79,25 @@ function polarStation(angleDeg: number, radius: number): { x: number; z: number;
 }
 
 /**
- * Single source of truth for all 12 game stations:
+ * Single source of truth for all 13 game stations:
  * - Poker stays at the VIP center (0, 0).
- * - The 11 perimeter games + Arctic Bar occupy a symmetric 12-slot clock-face ring (every 30°).
+ * - The 12 perimeter games + Arctic Bar occupy a symmetric 13-slot perimeter ring (~27.7° apart).
  */
 export const CASINO_STATIONS: Readonly<Record<GameId, StationPlacement>> = (() => {
-  const plinko = polarStation(0, 15.6);
-  const fishrun = polarStation(30, 15.2);
-  const dice = polarStation(60, 15.0);
-  const slots = polarStation(90, 15.4);
-  const dolphin = polarStation(120, 15.0);
-  const roulette = polarStation(150, 14.6);
-  const boxes = polarStation(180, 15.2);
-  const blackjack = polarStation(210, 14.6);
-  const golfdarts = polarStation(240, 15.0);
-  const scratch = polarStation(270, 15.4);
-  // 300° is reserved for the Arctic Bar
-  const mines = polarStation(330, 15.0);
+  const step = 360 / 13;
+  const plinko = polarStation(0 * step, 15.8);
+  const polartower = polarStation(1 * step, 15.8);
+  const fishrun = polarStation(2 * step, 15.6);
+  const dice = polarStation(3 * step, 15.4);
+  const slots = polarStation(4 * step, 15.8);
+  const dolphin = polarStation(5 * step, 15.6);
+  const roulette = polarStation(6 * step, 15.4);
+  const boxes = polarStation(7 * step, 15.4);
+  const blackjack = polarStation(8 * step, 15.4);
+  const golfdarts = polarStation(9 * step, 15.4);
+  const scratch = polarStation(10 * step, 15.8);
+  // Slot 11 (~304.6°) is reserved for the Arctic Bar
+  const mines = polarStation(12 * step, 15.6);
 
   return {
     poker: {
@@ -190,12 +192,18 @@ export const CASINO_STATIONS: Readonly<Record<GameId, StationPlacement>> = (() =
       beaconColor: 0xfbbf24,
       collider: { kind: 'circle', x: mines.x, z: mines.z, radius: 2.0 },
     },
+    polartower: {
+      ...polartower,
+      interactRadius: 4.8,
+      beaconColor: 0x38bdf8,
+      collider: { kind: 'circle', x: polartower.x, z: polartower.z, radius: 2.15 },
+    },
   };
 })();
 
-/** Arctic Bar occupies the 10:00 (300°) perimeter alcove. */
+/** Arctic Bar occupies slot 11 (~304.6°) perimeter alcove. */
 export const ARCTIC_BAR_PLACEMENT: Readonly<BarPlacement> = (() => {
-  const bar = polarStation(300, 15.2);
+  const bar = polarStation((11 * 360) / 13, 15.6);
   return {
     ...bar,
     collider: { kind: 'circle', x: bar.x, z: bar.z, radius: 3.15 },

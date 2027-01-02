@@ -1,4 +1,6 @@
 import './style.css';
+import './styles/club-tokens.css';
+import './styles/club-ui.css';
 import { SoundEngine } from './audio/soundEngine';
 import { BlackjackEngine } from './blackjack/blackjackEngine';
 import { BoxesEngine } from './boxes/boxesEngine';
@@ -20,6 +22,7 @@ import { ScratchEngine } from './scratch/scratchEngine';
 import { SlotsEngine } from './slots/slotsEngine';
 import { BlackjackHud } from './ui/blackjackHud';
 import { BoxesHud } from './ui/boxesHud';
+import { bindUtilityGroup } from './ui/clubMenu';
 import { DiceHud } from './ui/diceHud';
 import { DolphinCrashHud } from './ui/dolphinCrashHud';
 import { FishRunHud } from './ui/fishRunHud';
@@ -58,9 +61,14 @@ appRoot.innerHTML = `
           <span id="explore-chips-icon">🐟</span>
           <span id="explore-chips-value">1.000</span>
         </div>
-        <button class="mp-room-pill-btn" id="explore-room-btn" type="button" title="Sala Multijugador (Competición / Bote Común)">🏆 Sala · Competición</button>
-        <button class="quality-pill-btn" id="explore-quality-btn" title="Calidad gráfica (Auto se adapta a tu PC)" aria-label="Calidad gráfica">⚡ Auto</button>
-        <button class="icon-btn" id="explore-mute-btn" title="Sonido" aria-label="Sonido">🔊</button>
+        <div class="pg-util-group" data-pg-util-group>
+          <button type="button" class="pg-menu-toggle" id="explore-menu-toggle" data-pg-util-toggle aria-expanded="false" aria-label="Menú del club" title="Menú del club">☰</button>
+          <div class="pg-util-panel" data-pg-util-panel>
+            <button class="mp-room-pill-btn" id="explore-room-btn" type="button" title="Sala Multijugador (Competición / Bote Común)">🏆 Sala · Competición</button>
+            <button class="quality-pill-btn" id="explore-quality-btn" title="Calidad gráfica (Auto se adapta a tu PC)" aria-label="Calidad gráfica">⚡ Auto</button>
+            <button class="icon-btn" id="explore-mute-btn" title="Sonido" aria-label="Sonido">🔊</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -932,6 +940,8 @@ exploreMuteBtn.addEventListener('click', () => {
   sound.toggleMute();
   refreshAllHuds();
 });
+
+bindUtilityGroup(exploreHud);
 
 // Detect touch capability reliably across mobile browsers & tablets
 const markTouchDevice = () => {
