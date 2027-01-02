@@ -1,4 +1,5 @@
 import { EconomyManager } from '../economy/economyManager';
+import { getStationSpectatorSpot } from '../world3d/casinoLayout';
 import { RemotePlayersManager } from '../world3d/remotePlayersManager';
 import { ChibiPenguinPreset } from '../world3d/penguinChibiBuilder';
 import { getActivityLabel, PlayerActivity, PlayerPresence } from './presence';
@@ -12,21 +13,21 @@ interface LoungeStationSpot {
 }
 
 /**
- * Walkable spectator/player spots around the Iceberg Lounge stations,
- * keeping clear of table colliders and the outer arena wall (r = 14.4).
+ * Walkable spectator/player spots derived directly from the centralized casino layout,
+ * keeping clear of station colliders and the outer arena wall.
  */
 const LOUNGE_SPOTS: readonly LoungeStationSpot[] = [
-  { activity: 'plinko', x: 1.4, z: -8.6, facingYaw: Math.PI, typicalBets: [20, 40, 50] },
-  { activity: 'slots', x: 7.4, z: -1.8, facingYaw: Math.PI / 2, typicalBets: [25, 50, 75] },
-  { activity: 'roulette', x: 4.8, z: 4.2, facingYaw: Math.PI * 0.35, typicalBets: [30, 50, 100] },
-  { activity: 'blackjack', x: -4.9, z: 4.2, facingYaw: -Math.PI * 0.35, typicalBets: [25, 50, 80] },
-  { activity: 'dice', x: -4.0, z: -7.5, facingYaw: -Math.PI * 0.85, typicalBets: [20, 50, 60] },
-  { activity: 'fish_run', x: 5.5, z: -6.4, facingYaw: Math.PI * 0.72, typicalBets: [25, 40, 60] },
-  { activity: 'scratch', x: -8.1, z: 0.4, facingYaw: -Math.PI / 2, typicalBets: [20, 50, 100] },
-  { activity: 'mines', x: -6.8, z: -4.4, facingYaw: -Math.PI * 0.65, typicalBets: [20, 40, 75] },
-  { activity: 'boxes', x: 4.5, z: 8.1, facingYaw: Math.PI * 0.18, typicalBets: [25, 50, 75] },
-  { activity: 'dolphin_crash', x: -3.2, z: 8.6, facingYaw: -Math.PI * 0.15, typicalBets: [30, 50, 80] },
-  { activity: 'golf_darts', x: 6.4, z: 1.4, facingYaw: Math.PI * 0.45, typicalBets: [20, 40, 60] },
+  { activity: 'plinko', ...getStationSpectatorSpot('plinko', 3.1), typicalBets: [20, 40, 50] },
+  { activity: 'slots', ...getStationSpectatorSpot('slots', 2.8), typicalBets: [25, 50, 75] },
+  { activity: 'roulette', ...getStationSpectatorSpot('roulette', 3.4), typicalBets: [30, 50, 100] },
+  { activity: 'blackjack', ...getStationSpectatorSpot('blackjack', 3.4), typicalBets: [25, 50, 80] },
+  { activity: 'dice', ...getStationSpectatorSpot('dice', 2.9), typicalBets: [20, 50, 60] },
+  { activity: 'fish_run', ...getStationSpectatorSpot('fishrun', 3.2), typicalBets: [25, 40, 60] },
+  { activity: 'scratch', ...getStationSpectatorSpot('scratch', 2.8), typicalBets: [20, 50, 100] },
+  { activity: 'mines', ...getStationSpectatorSpot('mines', 2.9), typicalBets: [20, 40, 75] },
+  { activity: 'boxes', ...getStationSpectatorSpot('boxes', 2.9), typicalBets: [25, 50, 75] },
+  { activity: 'dolphin_crash', ...getStationSpectatorSpot('dolphin', 3.2), typicalBets: [30, 50, 80] },
+  { activity: 'golf_darts', ...getStationSpectatorSpot('golfdarts', 3.1), typicalBets: [20, 40, 60] },
 ];
 
 interface SimulatedBot {
