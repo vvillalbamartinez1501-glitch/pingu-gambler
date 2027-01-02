@@ -220,6 +220,15 @@ export class RouletteHud {
       } else if (e.key.toLowerCase() === 'v' && !e.repeat) {
         this.cameraFocus = this.callbacks.onToggleCameraFocus();
         this.render();
+      } else if (
+        !this.rouletteEngine.isSpinning() &&
+        /^[1-9]$/.test(e.key)
+      ) {
+        const chipIdx = Number(e.key) - 1;
+        if (chipIdx >= 0 && chipIdx < ROULETTE_CHIP_VALUES.length) {
+          this.rouletteEngine.setSelectedChip(ROULETTE_CHIP_VALUES[chipIdx]);
+          this.render();
+        }
       } else if ((e.key.toLowerCase() === 'z' || e.key === 'Backspace') && !this.rouletteEngine.isSpinning()) {
         const refund = this.rouletteEngine.undoLastChip();
         if (refund > 0) {
@@ -250,7 +259,7 @@ export class RouletteHud {
               <div><strong>Docenas / Columnas (12 números):</strong> Paga <code>2:1</code></div>
               <div><strong>Rojo / Negro / Par / Impar / 1-18 / 19-36:</strong> Paga <code>1:1</code></div>
             </div>
-            <p class="shortcuts-hint"><strong>Controles:</strong> Clic izq. poner ficha · Clic der. quitar ficha · <code>Z</code> Deshacer · <code>V</code> Vista rueda/tapete · <code>Espacio</code> Girar · <code>Esc</code> Levantarse</p>
+            <p class="shortcuts-hint"><strong>Controles:</strong> Clic izq. poner ficha · Clic der. quitar ficha · <code>1–${ROULETTE_CHIP_VALUES.length}</code> Elegir ficha · <code>Z</code> Deshacer · <code>V</code> Vista rueda/tapete · <code>Espacio</code> Girar · <code>Esc</code> Levantarse</p>
           </div>
         </div>
       </div>
@@ -342,10 +351,11 @@ export class RouletteHud {
 
             <div class="rl-chip-selector" role="group" aria-label="Denominación de ficha">
               ${ROULETTE_CHIP_VALUES.map(
-                (val) => `
+                (val, idx) => `
                 <button
                   class="rl-chip-btn chip-v${val} ${selectedChip === val ? 'is-selected' : ''}"
                   data-rl-chip="${val}"
+                  title="Ficha de ${val} (tecla ${idx + 1})"
                   ${spinning ? 'disabled' : ''}
                 >${val}</button>`
               ).join('')}

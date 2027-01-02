@@ -679,7 +679,7 @@ export class RouletteTable3D {
 
       let stack = this.chipStacks.get(bet.spot.id);
       if (!stack) {
-        stack = new ChipStack3D(pos, 6);
+        stack = new ChipStack3D(pos, 8, { maxColumns: 2, compact: true });
         stack.group.scale.setScalar(0.76);
         this.chipStacks.set(bet.spot.id, stack);
         this.chipsLayer.add(stack.group);

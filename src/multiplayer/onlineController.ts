@@ -1,5 +1,5 @@
 import { EconomyManager, EconomyMode } from '../economy/economyManager';
-import { NetMessage, ReactionKind } from '../net/protocol';
+import { NetMessage, ReactionKind, ReliableChannelMessage } from '../net/protocol';
 import { SessionStatus, WebRtcSession } from '../net/webrtcSession';
 import { ChibiPenguinPreset } from '../world3d/penguinChibiBuilder';
 import { RemotePlayersManager } from '../world3d/remotePlayersManager';
@@ -37,6 +37,11 @@ export class OnlineMultiplayerController {
   private readonly session: WebRtcSession;
 
   private listeners: Array<(snap: OnlineControllerSnapshot) => void> = [];
+  private tableMessageListeners: Array<
+    (fromPeerId: string, msg: ReliableChannelMessage) => void
+  > = [];
+  private peerDisconnectListeners: Array<(peerId: string, playerId: string) => void> = [];
+  private peerConnectListeners: Array<(peerId: string) => void> = [];
   private peerToPlayerId = new Map<string, string>();
   private reqCounter = 0;
 
@@ -115,6 +120,59 @@ export class OnlineMultiplayerController {
     return () => {
       this.listeners = this.listeners.filter((l) => l !== listener);
     };
+  }
+
+  public onTableMessage(
+    listener: (fromPeerId: string, msg: ReliableChannelMessage) => void
+  ): () => void {
+    this.tableMessageListeners.push(listener);
+    return () => {
+      this.tableMessageListeners = this.tableMessageListeners.filter((l) => l !== listener);
+    };
+  }
+
+  public onPeerConnected(listener: (peerId: string) => void): () => void {
+    this.peerConnectListeners.push(listener);
+    return () => {
+      this.peerConnectListeners = this.peerConnectListeners.filter((l) => l !== listener);
+    };
+  }
+
+  public onPeerDisconnected(listener: (peerId: string, playerId: string) => void): () => void {
+    this.peerDisconnectListeners.push(listener);
+    return () => {
+      this.peerDisconnectListeners = this.peerDisconnectListeners.filter((l) => l !== listener);
+    };
+  }
+
+  public sendTableMessage(msg: ReliableChannelMessage, targetPeerId?: string): void {
+    const st = this.session.getStatus();
+    if (st.role === 'offline' || st.state !== 'connected') return;
+    this.session.sendReliable(msg, targetPeerId);
+  }
+
+  public getConnectedPeers(): Array<{ peerId: string; playerId: string }> {
+    return this.session.getConnectedPeerIds().map((peerId) => ({
+      peerId,
+      playerId: this.peerToPlayerId.get(peerId) ?? peerId,
+    }));
+  }
+
+  public getPeerIdForPlayerId(playerId: string): string | null {
+    for (const [peerId, pid] of this.peerToPlayerId.entries()) {
+      if (pid === playerId) return peerId;
+    }
+    return this.session.getConnectedPeerIds().includes(playerId) ? playerId : null;
+  }
+
+  public getLocalNetworkId(): string {
+    const st = this.session.getStatus();
+    return st.localPeerId || this.economy.getLocalPlayerId();
+  }
+
+  public hasConnectedPeers(): boolean {
+    const st = this.session.getStatus();
+    return st.role !== 'offline' && st.state === 'connected' && st.peerCount > 0;
   }
 
   public getSnapshot(): OnlineControllerSnapshot {
@@ -296,11 +354,6 @@ export class OnlineMultiplayerController {
     this.leaveRoom();
   }
 
-  private getLocalNetworkId(): string {
-    const st = this.session.getStatus();
-    return st.localPeerId || this.economy.getLocalPlayerId();
-  }
-
   private prepareForOnlineSession(): void {
     // Always disable local mock bots when entering an online room
     if (this.simulator.isEnabled()) {
@@ -343,6 +396,9 @@ export class OnlineMultiplayerController {
         peerId
       );
     }
+    for (const listener of this.peerConnectListeners) {
+      listener(peerId);
+    }
     this.emit();
   }
 
@@ -351,6 +407,10 @@ export class OnlineMultiplayerController {
     this.peerToPlayerId.delete(peerId);
     this.remotePlayers.removePlayer(playerId);
     this.economy.unregisterPlayer(playerId);
+
+    for (const listener of this.peerDisconnectListeners) {
+      listener(peerId, playerId);
+    }
 
     if (this.session.getStatus().role === 'host') {
       this.session.broadcastReliableExcept({ type: 'leave', playerId }, peerId);
@@ -455,6 +515,20 @@ export class OnlineMultiplayerController {
       }
       if (st.role === 'host') {
         this.session.broadcastReliableExcept(msg, fromPeerId);
+      }
+      return;
+    }
+
+    if (
+      msg.type === 'table_join' ||
+      msg.type === 'table_leave' ||
+      msg.type === 'table_config' ||
+      msg.type === 'table_action' ||
+      msg.type === 'table_state' ||
+      msg.type === 'table_resync_request'
+    ) {
+      for (const listener of this.tableMessageListeners) {
+        listener(fromPeerId, msg);
       }
     }
   }

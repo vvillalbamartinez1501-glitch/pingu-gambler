@@ -65,7 +65,7 @@ export interface RouletteSpinResult {
   hitStraight: boolean;
 }
 
-export const ROULETTE_CHIP_VALUES = [1, 5, 25, 100];
+export const ROULETTE_CHIP_VALUES = [1, 5, 25, 50, 100];
 
 export function createStandardBetSpot(
   kind: RouletteBetKind,
@@ -299,19 +299,24 @@ export class RouletteEngine {
    */
   public undoLastChip(): number {
     if (this.spinning || this.history.length === 0) return 0;
-    const entry = this.history.pop()!;
-    const existing = this.bets.get(entry.spot.id);
-    if (!existing) return 0;
+    while (this.history.length > 0) {
+      const entry = this.history.pop()!;
+      const existing = this.bets.get(entry.spot.id);
+      if (!existing) continue;
 
-    existing.amount -= entry.amount;
-    if (existing.amount <= 0) {
-      this.bets.delete(entry.spot.id);
+      const refund = Math.min(existing.amount, entry.amount);
+      existing.amount -= refund;
+      if (existing.amount <= 0) {
+        this.bets.delete(entry.spot.id);
+      }
+      return refund;
     }
-    return entry.amount;
+    return 0;
   }
 
   /**
    * Removes one chip (up to active denomination) from a specific spot (e.g., right-click).
+   * Reconciles history entries for that spot so subsequent Undo calls stay exact.
    * Returns refunded amount.
    */
   public removeChipFromSpot(spotId: string): number {
@@ -324,11 +329,16 @@ export class RouletteEngine {
     if (existing.amount <= 0) {
       this.bets.delete(spotId);
     }
-    // Remove matching entry from history if present
-    for (let i = this.history.length - 1; i >= 0; i--) {
-      if (this.history[i].spot.id === spotId) {
+
+    let remainingToDeduct = removeAmt;
+    for (let i = this.history.length - 1; i >= 0 && remainingToDeduct > 0; i--) {
+      if (this.history[i].spot.id !== spotId) continue;
+      if (this.history[i].amount <= remainingToDeduct) {
+        remainingToDeduct -= this.history[i].amount;
         this.history.splice(i, 1);
-        break;
+      } else {
+        this.history[i].amount -= remainingToDeduct;
+        remainingToDeduct = 0;
       }
     }
     return removeAmt;

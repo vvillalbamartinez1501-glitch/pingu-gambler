@@ -17,9 +17,11 @@ export const DENOMINATIONS: ChipDenom[] = [
   { value: 1000, label: '1K', color: 0x7c3aed, hex: '#7c3aed', stripe: '#f5d0fe', textColor: '#faf5ff' }, // Royal Violet
   { value: 500, label: '500', color: 0xd97706, hex: '#d97706', stripe: '#fef3c7', textColor: '#fffbeb' }, // Amber Gold
   { value: 100, label: '100', color: 0x059669, hex: '#059669', stripe: '#d1fae5', textColor: '#ecfdf5' }, // Glacial Emerald
+  { value: 50, label: '50', color: 0xc026d3, hex: '#c026d3', stripe: '#fae8ff', textColor: '#ffffff' },   // Arctic Orchid
   { value: 25, label: '25', color: 0x0284c7, hex: '#0284c7', stripe: '#e0f2fe', textColor: '#f0f9ff' },   // Ice Cyan
   { value: 10, label: '10', color: 0xdbe4ee, hex: '#dbe4ee', stripe: '#1e3a5f', textColor: '#0f172a' },   // Frost White
   { value: 5, label: '5', color: 0xdc2626, hex: '#dc2626', stripe: '#fee2e2', textColor: '#fef2f2' },     // Ruby Red
+  { value: 1, label: '1', color: 0xe2e8f0, hex: '#e2e8f0', stripe: '#334155', textColor: '#0f172a' },     // Ice Slate
 ];
 
 const chipMatCache = new Map<number, THREE.MeshStandardMaterial[]>();
@@ -72,7 +74,7 @@ function getChipMaterials(denom: ChipDenom): THREE.MeshStandardMaterial[] {
   tctx.stroke();
 
   // Center medallion
-  tctx.fillStyle = denom.value === 10 ? '#f1f5f9' : 'rgba(8, 18, 30, 0.42)';
+  tctx.fillStyle = denom.value === 10 || denom.value === 1 ? '#f1f5f9' : 'rgba(8, 18, 30, 0.42)';
   tctx.beginPath();
   tctx.arc(64, 64, 34, 0, Math.PI * 2);
   tctx.fill();
@@ -115,7 +117,9 @@ function splitDenomination(denom: ChipDenom): ChipDenom[] | null {
     case 500:
       return [byVal(100), byVal(100), byVal(100), byVal(100), byVal(100)];
     case 100:
-      return [byVal(25), byVal(25), byVal(25), byVal(25)];
+      return [byVal(50), byVal(50)];
+    case 50:
+      return [byVal(25), byVal(25)];
     case 25:
       return [byVal(10), byVal(10), byVal(5)];
     case 10:
@@ -139,12 +143,24 @@ function getTargetVisualChipCount(amount: number, maxVisualChips: number): numbe
   return Math.min(maxVisualChips, Math.max(2, desired));
 }
 
+export interface BreakdownChipsOptions {
+  /**
+   * When true (e.g. roulette spots), keeps the clean greedy denomination breakdown
+   * without artificially splitting high chips into taller stacks.
+   */
+  compact?: boolean;
+}
+
 /**
  * Converts a chip amount into a visually representative array of casino chips.
  * Preserves exact denomination sum while ensuring larger amounts render with
- * proportionally more chips and higher-tier colors.
+ * proportionally more chips and higher-tier colors (or clean greedy stacks in compact mode).
  */
-export function breakdownChips(amount: number, maxVisualChips = 36): ChipDenom[] {
+export function breakdownChips(
+  amount: number,
+  maxVisualChips = 36,
+  options: BreakdownChipsOptions = {}
+): ChipDenom[] {
   if (amount <= 0) return [];
   const rounded = Math.floor(amount);
   const result: ChipDenom[] = [];
@@ -163,9 +179,14 @@ export function breakdownChips(amount: number, maxVisualChips = 36): ChipDenom[]
     if (result.length >= maxVisualChips) break;
   }
 
-  // Handle small sub-5 remainders (e.g., 1..4)
+  // Fallback safeguard for any positive amount
   if (result.length === 0 && rounded > 0) {
     result.push(DENOMINATIONS[DENOMINATIONS.length - 1]);
+  }
+
+  if (options.compact) {
+    result.sort((a, b) => b.value - a.value);
+    return result;
   }
 
   // 2. Expand/split chips when greedy count is too sparse for the bet size
@@ -258,6 +279,7 @@ export interface ChipStackOptions {
   maxColumns?: number;
   showLabel?: boolean;
   labelPrefix?: string;
+  compact?: boolean;
 }
 
 const COLUMN_OFFSETS: Array<[number, number]> = [
@@ -280,6 +302,7 @@ export class ChipStack3D {
   private readonly maxColumns: number;
   private readonly showLabel: boolean;
   private readonly labelPrefix: string;
+  private readonly compact: boolean;
 
   constructor(
     position: THREE.Vector3,
@@ -291,6 +314,7 @@ export class ChipStack3D {
     this.maxColumns = Math.min(COLUMN_OFFSETS.length, options.maxColumns ?? 4);
     this.showLabel = options.showLabel ?? false;
     this.labelPrefix = options.labelPrefix ?? '';
+    this.compact = options.compact ?? false;
     this.group.add(this.chipsGroup);
   }
 
@@ -312,7 +336,7 @@ export class ChipStack3D {
     }
 
     const maxVisualChips = this.maxPerColumn * this.maxColumns;
-    const chips = breakdownChips(rounded, maxVisualChips);
+    const chips = breakdownChips(rounded, maxVisualChips, { compact: this.compact });
 
     // Organize neatly into columns: group by denomination tier where possible,
     // spilling into next column when a column reaches maxPerColumn.

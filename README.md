@@ -23,7 +23,7 @@
 - Zapato de **6 barajas**, tapete ártico marcado (*Blackjack Pays 3 to 2*, *Dealer Stands on All 17*), **crupier pingüino animado** + 2 pingüinos acompañantes, acciones **Pedir**, **Plantarse** y **Doblar**, y pago físico de fichas 3D.
 
 ### 5. Ruleta Europea 3D ("Glacial Roulette") — Zona Sureste
-- **Rueda europea (`0–36`)** en 3D con bola física, deflectores, marcador ganador (*dolly*) y **tapete 3D interactivo (*raycasting*)** con apuestas internas (Pleno `35:1`, Caballo `17:1`, Cuadro `8:1`) y externas (`2:1` / `1:1`), apilado físico de fichas 3D, `Deshacer`, `Limpiar`, `Repetir` y `×2`.
+- **Rueda europea (`0–36`)** en 3D con bola física, deflectores, marcador ganador (*dolly*) y **tapete 3D interactivo (*raycasting*)** con apuestas internas (Pleno `35:1`, Caballo `17:1`, Cuadro `8:1`) y externas (`2:1` / `1:1`), selector de fichas (`1`, `5`, `25`, `50`, `100`), apilado físico compacto de fichas 3D, `Deshacer`, `Limpiar`, `Repetir` y `×2`.
 
 ### 6. Pared VIP de Plinko 3D ("Glacial Plinko") — Zona Norte
 - Tablero piramidal inclinado de cristal esmerilado con marquesina luminosa, **clavijas 3D que destellan al impacto**, **ranuras multiplicadoras 3D con rebote** y pingüinos anfitriones con reacciones.
@@ -97,7 +97,7 @@
 - `Espacio` / `Enter` Repartir · `+` / `-` Apuesta · `H` Pedir · `S` Plantarse · `D` Doblar · `Esc` Levantarse
 
 ### Glacial Roulette 3D
-- **Clic izquierdo** en el tapete 3D poner ficha · **Clic derecho** o `Z` quitar/deshacer · `Limpiar` / `Repetir` / `×2`
+- **Clic izquierdo** en el tapete 3D poner ficha · **Clic derecho** o `Z` quitar/deshacer · `1`–`5` elegir denominación (`1`, `5`, `25`, `50`, `100`) · `Limpiar` / `Repetir` / `×2`
 - `V` Alternar vista Tapete/Rueda · `Espacio` Girar · `Esc` Levantarse
 
 ### Glacial Plinko 3D
