@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { CASINO_ROOM } from './casinoLayout';
+import type { ChibiPenguinPreset } from './penguinChibiBuilder';
 import { createPenguin3D, PenguinRig } from './penguinMesh';
 import { Collider } from './types';
 
@@ -7,16 +9,78 @@ export interface TouchInputVector {
   y: number; // -1..1 (forward is -1 or +1; we'll use +1 = forward)
 }
 
+function createLocalLabelTexture(name: string): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const clean = name.trim();
+  if (!clean) return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.font = '700 28px Inter, system-ui, -apple-system, sans-serif';
+  const metrics = ctx.measureText(clean);
+  const padX = 28;
+  const pillW = Math.min(canvas.width - 16, Math.max(128, Math.ceil(metrics.width + padX * 2)));
+  const pillH = 54;
+  const x = (canvas.width - pillW) / 2;
+  const y = (canvas.height - pillH) / 2;
+  const r = pillH / 2;
+
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + pillW - r, y);
+  ctx.quadraticCurveTo(x + pillW, y, x + pillW, y + r);
+  ctx.lineTo(x + pillW, y + pillH - r);
+  ctx.quadraticCurveTo(x + pillW, y + pillH, x + pillW - r, y + pillH);
+  ctx.lineTo(x + r, y + pillH);
+  ctx.quadraticCurveTo(x, y + pillH, x, y + pillH - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+
+  ctx.fillStyle = 'rgba(11, 22, 34, 0.84)';
+  ctx.strokeStyle = 'rgba(245, 189, 69, 0.9)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.fillStyle = '#fef3c7';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(clean, canvas.width / 2, canvas.height / 2 + 1, pillW - 24);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export class PlayerController {
-  public readonly rig: PenguinRig;
-  public readonly position = new THREE.Vector3(0, 0, 8.4);
+  public readonly root = new THREE.Group();
+  public rig: PenguinRig;
+  public readonly position = new THREE.Vector3(
+    CASINO_ROOM.playerSpawn.x,
+    0,
+    CASINO_ROOM.playerSpawn.z
+  );
   public facingAngle = Math.PI; // Facing -Z (toward the center poker table)
   public cameraYaw = 0; // Camera behind player (+Z looking toward -Z)
   public cameraPitch = 0.34;
 
+  private readonly scene: THREE.Scene;
+  private currentPreset: ChibiPenguinPreset;
+  private displayName = '';
+  private labelSprite: THREE.Sprite | null = null;
+  private labelTexture: THREE.CanvasTexture | null = null;
+
   private readonly keys = new Set<string>();
   private readonly playerRadius = 0.52;
-  private readonly moveSpeed = 4.6;
+  private readonly moveSpeed = 5.4;
   private readonly turnSpeed = 2.0;
   private waddlePhase = 0;
   private lastStepHalf = 0;
@@ -40,19 +104,95 @@ export class PlayerController {
   constructor(
     scene: THREE.Scene,
     domElement: HTMLElement,
-    callbacks: { onFootstep?: () => void; onInteract?: () => void; onChairAction?: () => void } = {}
+    callbacks: {
+      onFootstep?: () => void;
+      onInteract?: () => void;
+      onChairAction?: () => void;
+      initialPreset?: ChibiPenguinPreset;
+      initialName?: string;
+    } = {}
   ) {
+    this.scene = scene;
     this.onFootstep = callbacks.onFootstep;
     this.onInteract = callbacks.onInteract;
     this.onChairAction = callbacks.onChairAction;
     this.desiredCamState = { pos: this.desiredCamPos, lookAt: this.desiredCamLook };
 
-    this.rig = createPenguin3D('vip_player', { scale: 0.96, castShadow: true });
-    this.rig.group.position.copy(this.position);
+    this.currentPreset = callbacks.initialPreset ?? 'vip_player';
+    this.rig = this.buildRig(this.currentPreset);
     this.rig.group.rotation.y = this.facingAngle;
-    scene.add(this.rig.group);
+
+    this.root.name = 'LocalPlayerRoot';
+    this.root.position.copy(this.position);
+    this.root.add(this.rig.group);
+    this.scene.add(this.root);
+
+    if (callbacks.initialName) {
+      this.setDisplayName(callbacks.initialName);
+    }
 
     this.bindInputs(domElement);
+  }
+
+  private buildRig(preset: ChibiPenguinPreset): PenguinRig {
+    const rig = createPenguin3D(preset, { scale: 0.96, castShadow: false });
+    rig.group.traverse((obj) => {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    });
+    return rig;
+  }
+
+  public getPreset(): ChibiPenguinPreset {
+    return this.currentPreset;
+  }
+
+  public setPreset(preset: ChibiPenguinPreset): void {
+    if (this.currentPreset === preset) return;
+    this.root.remove(this.rig.group);
+    this.rig = this.buildRig(preset);
+    this.rig.group.rotation.y = this.facingAngle;
+    this.root.add(this.rig.group);
+    this.currentPreset = preset;
+  }
+
+  public setDisplayName(name: string): void {
+    const clean = name.trim();
+    if (!clean || clean === this.displayName) return;
+    this.displayName = clean;
+
+    const nextTex = createLocalLabelTexture(clean);
+    if (!nextTex) return;
+
+    if (!this.labelSprite) {
+      const mat = new THREE.SpriteMaterial({
+        map: nextTex,
+        transparent: true,
+        depthWrite: false,
+      });
+      this.labelSprite = new THREE.Sprite(mat);
+      this.labelSprite.position.set(0, 1.84, 0);
+      this.labelSprite.scale.set(1.56, 0.39, 1);
+      this.root.add(this.labelSprite);
+      this.labelTexture = nextTex;
+      return;
+    }
+
+    const mat = this.labelSprite.material as THREE.SpriteMaterial;
+    this.labelTexture?.dispose();
+    this.labelTexture = nextTex;
+    mat.map = nextTex;
+    mat.needsUpdate = true;
+  }
+
+  public dispose(): void {
+    if (this.labelSprite) {
+      (this.labelSprite.material as THREE.SpriteMaterial).dispose();
+      this.labelSprite = null;
+    }
+    this.labelTexture?.dispose();
+    this.labelTexture = null;
+    this.scene.remove(this.root);
   }
 
   public setNearInteractable(near: boolean): void {
@@ -73,13 +213,13 @@ export class PlayerController {
   }
 
   public setVisible(visible: boolean): void {
-    this.rig.group.visible = visible;
+    this.root.visible = visible;
   }
 
   public placeStandingAt(pos: THREE.Vector3, facingYaw: number): void {
     this.position.copy(pos);
     this.facingAngle = facingYaw;
-    this.rig.group.position.copy(this.position);
+    this.root.position.copy(this.position);
     this.rig.group.rotation.y = this.facingAngle;
     this.rig.bodyPivot.rotation.z = 0;
     this.rig.bodyPivot.position.y = 0;
@@ -271,8 +411,11 @@ export class PlayerController {
 
     this.rig.updateBlink(elapsed);
 
-    this.rig.group.position.copy(this.position);
+    this.root.position.copy(this.position);
     this.rig.group.rotation.y = this.facingAngle;
+    if (this.labelSprite) {
+      this.labelSprite.position.y = 1.84 + this.rig.bodyPivot.position.y * 0.55;
+    }
 
     // Smooth 3rd-person follow camera
     const { pos: desiredPos, lookAt: desiredLook } = this.getDesiredCameraState();

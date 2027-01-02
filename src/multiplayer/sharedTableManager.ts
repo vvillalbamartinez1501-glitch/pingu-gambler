@@ -53,6 +53,7 @@ export class SharedTableManager {
 
   private localSeatedPoker = false;
   private localSeatedBlackjack = false;
+  private lastLocalProfileSig = '';
 
   public readonly poker: SharedTableSession<SharedPokerViewState, SharedPokerAction, GameEvent>;
   public readonly blackjack: SharedTableSession<
@@ -140,15 +141,30 @@ export class SharedTableManager {
       }
     });
 
+    this.online.onPlayerKicked((_peerId, playerId) => {
+      if (this.isHost()) {
+        this.pokerHost.leaveHuman(playerId, { kicked: true });
+        this.blackjackHost.leaveHuman(playerId, { kicked: true });
+        this.syncHiddenRemoteAvatars();
+      }
+    });
+
+    const initialProfile = this.economy.getLocalProfile();
+    this.lastLocalProfileSig = `${initialProfile.name}|${initialProfile.preset}`;
+
     this.online.subscribe((snap) => {
+      const profileSig = `${snap.profileName}|${snap.profilePreset}`;
+      const profileChanged = profileSig !== this.lastLocalProfileSig;
+      this.lastLocalProfileSig = profileSig;
+
       if (snap.session.role === 'offline' || snap.session.state === 'error') {
         this.resetAllLocalViews();
       } else if (snap.session.state === 'connected' && snap.session.peerCount > 0) {
         // If local player was already seated when a friend connected, seat them into the shared table
-        if (this.localSeatedPoker && !this.pokerView) {
+        if (this.localSeatedPoker && (!this.pokerView || profileChanged)) {
           this.sitLocalPoker();
         }
-        if (this.localSeatedBlackjack && !this.blackjackView) {
+        if (this.localSeatedBlackjack && (!this.blackjackView || profileChanged)) {
           this.sitLocalBlackjack();
         }
       }

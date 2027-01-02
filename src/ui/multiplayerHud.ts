@@ -3,25 +3,23 @@ import {
   EconomyMode,
   EconomySnapshot,
   formatSharedPotTransaction,
+  LeaderboardEntry,
 } from '../economy/economyManager';
 import { LocalMultiplayerSimulator } from '../multiplayer/localSimulator';
 import {
+  KickNotice,
   OnlineControllerSnapshot,
   OnlineMultiplayerController,
 } from '../multiplayer/onlineController';
 import { buildInviteUrl, readRoomCodeFromUrl } from '../net/protocol';
+import {
+  generateArcticCasinoName,
+  getSkinOption,
+  PLAYER_SKIN_OPTIONS,
+} from '../profile/playerProfile';
 import { ChibiPenguinPreset } from '../world3d/penguinChibiBuilder';
 
 const STARTING_CHIPS_PRESETS = [500, 1000, 2500, 5000] as const;
-
-const PROFILE_PRESETS: ReadonlyArray<{ id: ChibiPenguinPreset; label: string }> = [
-  { id: 'vip_player', label: 'VIP' },
-  { id: 'scarf', label: 'Bufanda' },
-  { id: 'tophat', label: 'Chistera' },
-  { id: 'monocle', label: 'Monóculo' },
-  { id: 'sunglasses', label: 'Gafas' },
-  { id: 'bowtie', label: 'Pajarita' },
-];
 
 export interface MultiplayerHudCallbacks {
   onEconomyChange?: (snapshot: EconomySnapshot) => void;
@@ -65,11 +63,16 @@ export class MultiplayerHud {
   private feedbackMessage = '';
   private feedbackIsError = false;
   private copiedInvite = false;
+  private pendingKick: { playerId: string; name: string } | null = null;
+  private isKicking = false;
+  private kickedBanner: KickNotice | null = null;
+  private kickedBannerTimer: number | null = null;
 
   private snapshot: EconomySnapshot;
   private onlineSnap: OnlineControllerSnapshot;
   private readonly unsubEconomy: () => void;
   private readonly unsubOnline: () => void;
+  private readonly unsubKicked: () => void;
 
   constructor(
     root: HTMLElement,
@@ -106,16 +109,52 @@ export class MultiplayerHud {
 
     this.unsubEconomy = this.economy.subscribe((next) => {
       this.snapshot = next;
+      if (
+        this.pendingKick &&
+        !next.leaderboard.some((e) => e.playerId === this.pendingKick?.playerId && !e.isLocal)
+      ) {
+        this.pendingKick = null;
+        this.isKicking = false;
+      }
       this.render();
       this.callbacks.onEconomyChange?.(next);
     });
 
     this.unsubOnline = this.online.subscribe((next) => {
       this.onlineSnap = next;
+      if (next.session.role !== 'host' && this.pendingKick) {
+        this.pendingKick = null;
+        this.isKicking = false;
+      }
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || active.dataset.mpField !== 'profile-name') {
+        this.profileNameInput = next.profileName;
+      }
       if (next.session.errorMessage) {
         this.setFeedback(next.session.errorMessage, true);
       }
       this.render();
+    });
+
+    this.unsubKicked = this.online.onKicked((notice) => {
+      this.pendingKick = null;
+      this.isKicking = false;
+      this.kickedBanner = notice;
+      const roomPart = notice.roomCode ? ` (${notice.roomCode})` : '';
+      this.setFeedback(
+        `Has sido expulsado de la sala${roomPart}: ${notice.reason}. Has vuelto a tu sesión local.`,
+        true
+      );
+      if (this.kickedBannerTimer !== null) {
+        window.clearTimeout(this.kickedBannerTimer);
+      }
+      this.kickedBannerTimer = window.setTimeout(() => {
+        this.kickedBanner = null;
+        this.kickedBannerTimer = null;
+        this.render();
+      }, 9000);
+      this.render();
+      this.callbacks.onEconomyChange?.(this.economy.getSnapshot());
     });
 
     this.render();
@@ -124,6 +163,11 @@ export class MultiplayerHud {
   public dispose(): void {
     this.unsubEconomy();
     this.unsubOnline();
+    this.unsubKicked();
+    if (this.kickedBannerTimer !== null) {
+      window.clearTimeout(this.kickedBannerTimer);
+      this.kickedBannerTimer = null;
+    }
     this.triggerBtn.removeEventListener('click', this.handleTriggerClick);
     this.root.removeEventListener('click', this.handleRootClick);
     this.root.removeEventListener('input', this.handleRootInput);
@@ -145,7 +189,17 @@ export class MultiplayerHud {
   };
 
   private handleWindowKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && this.drawerOpen) {
+    if (e.key !== 'Escape') return;
+    if (this.pendingKick) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!this.isKicking) {
+        this.pendingKick = null;
+        this.render();
+      }
+      return;
+    }
+    if (this.drawerOpen) {
       this.drawerOpen = false;
       this.render();
     }
@@ -181,6 +235,60 @@ export class MultiplayerHud {
 
     const action = target.dataset.mpAction;
 
+    if (action === 'cancel-kick-backdrop') {
+      // Only close when clicking directly on the backdrop outside the modal card
+      if (e.target === target && !this.isKicking) {
+        this.pendingKick = null;
+        this.render();
+      }
+      return;
+    }
+
+    if (action === 'cancel-kick') {
+      if (!this.isKicking) {
+        this.pendingKick = null;
+        this.render();
+      }
+      return;
+    }
+
+    if (action === 'request-kick') {
+      if (this.onlineSnap.session.role !== 'host') return;
+      const playerId = target.dataset.playerId;
+      const playerName = target.dataset.playerName || 'este jugador';
+      if (!playerId) return;
+      this.pendingKick = { playerId, name: playerName };
+      this.render();
+      return;
+    }
+
+    if (action === 'confirm-kick') {
+      if (!this.pendingKick || this.isKicking) return;
+      const targetPlayer = this.pendingKick;
+      this.isKicking = true;
+      this.render();
+      const res = this.online.kickPlayer(targetPlayer.playerId, 'Expulsado por el anfitrión');
+      this.isKicking = false;
+      this.pendingKick = null;
+      if (res.ok) {
+        this.setFeedback(`${targetPlayer.name} ha sido expulsado de la sala.`, false);
+      } else {
+        this.setFeedback(res.error || 'No se pudo expulsar al jugador.', true);
+      }
+      this.render();
+      return;
+    }
+
+    if (action === 'dismiss-kicked-toast') {
+      this.kickedBanner = null;
+      if (this.kickedBannerTimer !== null) {
+        window.clearTimeout(this.kickedBannerTimer);
+        this.kickedBannerTimer = null;
+      }
+      this.render();
+      return;
+    }
+
     if (action === 'close-drawer') {
       this.drawerOpen = false;
       this.render();
@@ -205,6 +313,13 @@ export class MultiplayerHud {
       if (preset) {
         this.online.setLocalProfile(this.profileNameInput, preset);
       }
+      return;
+    }
+
+    if (action === 'reroll-name') {
+      const nextName = generateArcticCasinoName(this.profileNameInput);
+      this.profileNameInput = nextName;
+      this.online.setLocalProfile(nextName, this.onlineSnap.profilePreset);
       return;
     }
 
@@ -449,7 +564,28 @@ export class MultiplayerHud {
     this.triggerBtn.classList.toggle('is-active', this.drawerOpen || simOn || isShared);
   }
 
-  private renderLeaderboardRows(limit?: number): string {
+  private canKickEntry(entry: LeaderboardEntry): boolean {
+    return this.onlineSnap.session.role === 'host' && !entry.isLocal && !entry.isBot;
+  }
+
+  private renderKickButton(entry: LeaderboardEntry, compact = false): string {
+    if (!this.canKickEntry(entry)) return '';
+    const safeName = escapeHtml(entry.name);
+    const safeId = escapeHtml(entry.playerId);
+    return `
+      <button
+        type="button"
+        class="mp-kick-btn ${compact ? 'is-compact' : ''}"
+        data-mp-action="request-kick"
+        data-player-id="${safeId}"
+        data-player-name="${safeName}"
+        aria-label="Echar a ${safeName} de la sala"
+        title="Echar a ${safeName} de la sala"
+      >${compact ? '✕' : '✕ Echar'}</button>
+    `;
+  }
+
+  private renderLeaderboardRows(limit?: number, compact = false): string {
     const entries = limit ? this.snapshot.leaderboard.slice(0, limit) : this.snapshot.leaderboard;
     return entries
       .map((entry) => {
@@ -460,9 +596,32 @@ export class MultiplayerHud {
             <span class="mp-lb-rank">${medal}</span>
             <div class="mp-lb-info">
               <span class="mp-lb-name">${escapeHtml(entry.name)}</span>
+              ${this.renderKickButton(entry, compact)}
               <span class="mp-lb-activity">${escapeHtml(entry.activityLabel)}</span>
             </div>
             <span class="mp-lb-chips">🐟 ${entry.balance.toLocaleString('es-ES')}</span>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  private renderSharedPotMembers(): string {
+    const entries = this.snapshot.leaderboard;
+    return entries
+      .map((entry) => {
+        const roleTag = entry.isLocal
+          ? this.onlineSnap.session.role === 'host'
+            ? 'Anfitrión'
+            : 'Tú'
+          : entry.activityLabel;
+        return `
+          <div class="mp-lb-row ${entry.isLocal ? 'is-local' : ''}">
+            <div class="mp-lb-info">
+              <span class="mp-lb-name">${escapeHtml(entry.name)}</span>
+              ${this.renderKickButton(entry, false)}
+            </div>
+            <span class="mp-lb-activity">${escapeHtml(roleTag)}</span>
           </div>
         `;
       })
@@ -532,21 +691,41 @@ export class MultiplayerHud {
                 type="text"
                 class="mp-input"
                 maxlength="18"
-                placeholder="Tu nombre"
+                placeholder="Nombre ártico"
                 value="${escapeHtml(this.profileNameInput)}"
                 data-mp-field="profile-name"
               />
+              <button
+                type="button"
+                class="mp-dice-btn"
+                data-mp-action="reroll-name"
+                title="Generar nombre ártico aleatorio"
+                aria-label="Generar nombre ártico aleatorio"
+              >🎲</button>
             </div>
+            ${(() => {
+              const activeSkin = getSkinOption(this.onlineSnap.profilePreset);
+              return `
+                <div class="mp-profile-preview">
+                  <span class="mp-preview-badge" style="border-color:${activeSkin.accentHex}">${activeSkin.icon}</span>
+                  <div class="mp-preview-meta">
+                    <span class="mp-preview-name">${escapeHtml(this.onlineSnap.profileName)}</span>
+                    <span class="mp-preview-desc">${escapeHtml(activeSkin.label)} · ${escapeHtml(activeSkin.description)}</span>
+                  </div>
+                </div>
+              `;
+            })()}
             <div class="mp-presets-grid">
-              ${PROFILE_PRESETS.map(
+              ${PLAYER_SKIN_OPTIONS.map(
                 (p) => `
                   <button
                     type="button"
                     class="mp-preset-chip ${this.onlineSnap.profilePreset === p.id ? 'is-selected' : ''}"
                     data-mp-action="select-preset"
                     data-preset="${p.id}"
+                    title="${escapeHtml(p.description)}"
                   >
-                    ${p.label}
+                    <span>${p.icon}</span> ${p.label}
                   </button>
                 `
               ).join('')}
@@ -711,7 +890,14 @@ export class MultiplayerHud {
                     <span class="mp-shared-label">Bote Común de la Sala</span>
                     <span class="mp-shared-value">🐟 ${this.snapshot.sharedPotBalance.toLocaleString('es-ES')}</span>
                   </div>
-                  <span class="mp-label">Historial reciente</span>
+                  <div class="mp-row-between mp-row-spaced">
+                    <span class="mp-label">👥 Miembros en sala</span>
+                    <span class="mp-pill-count">${this.snapshot.playerCount} jug.</span>
+                  </div>
+                  <div class="mp-lb-list mp-members-list">
+                    ${this.renderSharedPotMembers()}
+                  </div>
+                  <span class="mp-label mp-row-spaced">Historial reciente</span>
                   <div class="mp-tx-list">
                     ${this.renderHistoryRows(10)}
                   </div>
@@ -764,12 +950,102 @@ export class MultiplayerHud {
             <button type="button" class="mp-mini-dock-close" data-mp-action="dismiss-mini" title="Ocultar resumen">✕</button>
           </div>
           <div class="mp-mini-dock-body">
-            ${isShared ? this.renderHistoryRows(3) : this.renderLeaderboardRows(4)}
+            ${isShared ? this.renderHistoryRows(3) : this.renderLeaderboardRows(4, true)}
           </div>
         </div>
       `
       : '';
 
-    this.root.innerHTML = `${drawerHtml}${miniDockHtml}`;
+    const kickModalHtml = this.pendingKick
+      ? `
+        <div class="mp-kick-backdrop" data-mp-action="cancel-kick-backdrop" role="presentation">
+          <div
+            class="mp-kick-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="mp-kick-title"
+            aria-describedby="mp-kick-desc"
+          >
+            <div class="mp-kick-modal-head">
+              <h4 id="mp-kick-title" class="mp-kick-title">Expulsar de la sala</h4>
+              <button
+                type="button"
+                class="mp-close-btn mp-kick-close"
+                data-mp-action="cancel-kick"
+                aria-label="Cancelar"
+                ${this.isKicking ? 'disabled' : ''}
+              >✕</button>
+            </div>
+            <div class="mp-kick-modal-body">
+              <p id="mp-kick-desc" class="mp-kick-desc">
+                ¿Seguro que quieres echar a <strong>${escapeHtml(this.pendingKick.name)}</strong> de la sala?
+              </p>
+              <p class="mp-kick-sub">
+                Se cerrará su conexión P2P y saldrá limpiamente de cualquier mesa compartida.
+              </p>
+            </div>
+            <div class="mp-kick-modal-actions">
+              <button
+                type="button"
+                class="mp-secondary-btn"
+                data-mp-action="cancel-kick"
+                ${this.isKicking ? 'disabled' : ''}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                class="mp-danger-btn"
+                data-mp-action="confirm-kick"
+                ${this.isKicking ? 'disabled' : ''}
+              >
+                ${this.isKicking ? 'Expulsando…' : 'Confirmar expulsión'}
+              </button>
+            </div>
+          </div>
+        </div>
+      `
+      : '';
+
+    const kickedToastHtml = this.kickedBanner
+      ? `
+        <div class="mp-kicked-toast" role="status" aria-live="assertive">
+          <div class="mp-kicked-toast-content">
+            <strong>Expulsado de la sala${this.kickedBanner.roomCode ? ` · ${escapeHtml(this.kickedBanner.roomCode)}` : ''}</strong>
+            <span>${escapeHtml(this.kickedBanner.reason)}. Has vuelto a tu sesión local.</span>
+          </div>
+          <button
+            type="button"
+            class="mp-kicked-toast-close"
+            data-mp-action="dismiss-kicked-toast"
+            aria-label="Cerrar aviso"
+          >✕</button>
+        </div>
+      `
+      : '';
+
+    const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    const focusedField =
+      activeEl && this.root.contains(activeEl) ? activeEl.dataset.mpField ?? null : null;
+    const selStart = focusedField ? activeEl?.selectionStart ?? null : null;
+    const selEnd = focusedField ? activeEl?.selectionEnd ?? null : null;
+
+    this.root.innerHTML = `${drawerHtml}${miniDockHtml}${kickModalHtml}${kickedToastHtml}`;
+
+    if (focusedField) {
+      const nextEl = this.root.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `[data-mp-field="${focusedField}"]`
+      );
+      if (nextEl) {
+        nextEl.focus();
+        if (selStart !== null && selEnd !== null) {
+          try {
+            nextEl.setSelectionRange(selStart, selEnd);
+          } catch {
+            // Ignore selection range errors on unsupported input types
+          }
+        }
+      }
+    }
   }
 }

@@ -151,8 +151,6 @@ const sound = new SoundEngine();
 const economy = new EconomyManager({
   mode: 'competitive',
   localPlayerId: 'human',
-  localPlayerName: 'Tú',
-  localPreset: 'vip_player',
   useStorage: true,
 });
 const pokerEngine = new PokerEngine(true);
@@ -858,6 +856,7 @@ casinoWorld = new CasinoWorld(canvasRoot, sound, {
   onPolarTowerTileClick: (floor, col) => {
     polarTowerHud.handleTileClick(floor, col);
   },
+  initialPlayerProfile: economy.getLocalProfile(),
   onQualityChange: (preset, tier) => {
     const labels: Record<string, string> = {
       auto: `⚡ Auto (${tier === 'high' ? 'Alta' : tier === 'medium' ? 'Media' : 'Baja'})`,
@@ -908,6 +907,7 @@ sharedTableManager.poker.subscribe((view, event) => {
 
 new MultiplayerHud(multiplayerHudRoot, exploreRoomBtn, economy, multiplayerSim, onlineController, {
   onEconomyChange: () => {
+    casinoWorld.setLocalPlayerProfile(economy.getLocalProfile());
     refreshAllHuds();
   },
 });

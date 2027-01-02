@@ -1,4 +1,6 @@
 import { EconomyManager } from '../economy/economyManager';
+import { generateArcticCasinoName } from '../profile/playerProfile';
+import type { ChibiPenguinPreset } from '../world3d/penguinChibiBuilder';
 import { decideBotAction } from './botAI';
 import { createDeck, shuffleDeck } from './deck';
 import { evaluateHand } from './evaluator';
@@ -48,15 +50,28 @@ function saveProgress(chips: number, handsWon: number): void {
   }
 }
 
-export function createInitialPlayers(savedChips?: number): Player[] {
+function presetToAccessory(preset: ChibiPenguinPreset): Player['accessory'] {
+  if (
+    preset === 'tophat' ||
+    preset === 'monocle' ||
+    preset === 'sunglasses' ||
+    preset === 'bowtie' ||
+    preset === 'scarf'
+  ) {
+    return preset;
+  }
+  return 'tophat';
+}
+
+export function createInitialPlayers(savedChips?: number, humanName?: string): Player[] {
   return [
     {
       id: 'human',
-      name: 'Tú',
+      name: humanName ?? generateArcticCasinoName(),
       title: 'VIP del Iceberg',
       isHuman: true,
       seatIndex: 0,
-      accessory: 'scarf',
+      accessory: 'tophat',
       accentColor: '#f5b841',
       chips: savedChips !== undefined && savedChips > 0 ? savedChips : STARTING_CHIPS,
       holeCards: [],
@@ -208,6 +223,9 @@ export class PokerEngine {
 
     const human = this.state.players[0];
     if (human) {
+      const profile = economy.getLocalProfile();
+      human.name = profile.name;
+      human.accessory = presetToAccessory(profile.preset);
       human.chips = economy.getActiveBalance();
       if (human.chips > 0) human.eliminated = false;
       this.lastSyncedHumanChips = human.chips;
@@ -217,10 +235,24 @@ export class PokerEngine {
       if (this.syncingFromEconomy) return;
       const h = this.state.players[0];
       if (!h) return;
+      let changed = false;
+      const profile = economy.getLocalProfile();
+      const nextAccessory = presetToAccessory(profile.preset);
+      if (h.name !== profile.name) {
+        h.name = profile.name;
+        changed = true;
+      }
+      if (h.accessory !== nextAccessory) {
+        h.accessory = nextAccessory;
+        changed = true;
+      }
       if (h.chips !== snapshot.activeBalance) {
         h.chips = snapshot.activeBalance;
         if (h.chips > 0) h.eliminated = false;
         this.lastSyncedHumanChips = h.chips;
+        changed = true;
+      }
+      if (changed) {
         this.notifyListenersOnly();
       }
     });

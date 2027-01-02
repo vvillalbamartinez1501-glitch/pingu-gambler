@@ -168,13 +168,17 @@
 
 ### Multijugador Online P2P (WebRTC · Zero Backend)
 - Pulsa **🏆 Sala · Competición** arriba a la derecha para abrir el panel de sala multijugador (100% compatible con GitHub Pages, sin servidor propio).
+- **Personalización de Perfil y Skins 3D (`playerProfile.ts`):** Nombre ártico aleatorio por defecto (`generateArcticCasinoName()`, con botón de dado `🎲` para rerollear al instante) y selección de aspecto **Chibi Vinyl** persistida en `localStorage`, aplicada en vivo al pingüino 3D del jugador, su etiqueta flotante, el HUD, el ranking/historial y la presencia WebRTC/mesas compartidas.
 - **Conexión rápida por código o enlace:**
   1. El **Host** elige su nombre/preset Chibi Vinyl, el modo de economía (**Competición** o **Bote Común**) y pulsa **Crear Sala Online**.
   2. Comparte el código (`ICE-XXXX`) o pulsa **Copiar enlace** (`?room=ICE-XXXX`).
   3. Tus amigos abren el enlace o introducen el código y pulsan **Unirse**.
 - **Modos de economía:**
   - **🏆 Competición (`competitive`):** cada jugador gestiona su propio saldo independiente mientras juega libremente en cualquier máquina o mesa, con **ranking en tiempo real**.
-  - **🤝 Bote Común (`shared_pot`):** todos los jugadores comparten un único saldo de sala validado de forma atómica por el **Host** (evitando dobles gastos o saldos negativos simultáneos), con historial reciente de movimientos (`Luis -50 (Ruleta)`, `Sofía +120 (Slots)`).
+  - **🤝 Bote Común (`shared_pot`):** todos los jugadores comparten un único saldo de sala validado de forma atómica por el **Host** (evitando dobles gastos o saldos negativos simultáneos), con lista de miembros e historial reciente de movimientos (`Luis -50 (Ruleta)`, `Sofía +120 (Slots)`).
+- **Administración de sala (Solo Host — Expulsar jugadores):**
+  - El **Host** dispone de un botón discreto **`✕ Echar`** junto al nombre de cada jugador invitado en el ranking de **Competición**, en el mini-HUD y en la lista de miembros de **Bote Común** (nunca visible para clientes, en modo solo ni junto al propio Host).
+  - Al pulsarlo se abre un **modal de confirmación** (cierre con `Cancelar`, `Esc` o clic fuera). Al confirmar, el Host envía un aviso fiable `player_kicked`, cierra la conexión P2P, elimina su avatar 3D y limpia su asiento/apuesta en mesas compartidas (*fold* automático en Póker o liberación/reembolso limpio en Blackjack en **Bote Común**), bloqueando su reentrada en la sesión activa. El jugador expulsado recibe un aviso claro y vuelve intacto a su sesión local.
 - **Mesas Multijugador Compartidas en Tiempo Real (Póker y Blackjack):**
   - **Modo solo vs sala activa:** Sin peers conectados, Póker y Blackjack mantienen su comportamiento clásico con bots/NPCs. En cuanto hay **2 o más humanos** en la misma sala WebRTC y se sientan en Póker o Blackjack, comparten la misma mesa, el mismo mazo/zapato, el mismo bote y turnos reales.
   - **Prioridad de asientos (Humanos vs Bots):** Los jugadores humanos ocupan los asientos reales con su `playerId`, nombre y modelo **Chibi Vinyl** (sin duplicar avatares ni NPCs encima). Desde la propia mesa puedes alternar **`🤖 Bots: ON`** (rellenar huecos libres con bots) o **`👥 Solo Humanos`**.
@@ -193,6 +197,7 @@ src/
 ├── world3d/           # Three.js: Iceberg Lounge, estaciones 3D, PenguinChibiBuilder, RemotePlayersManager
 ├── net/               # Transporte WebRTC P2P (PeerJS + Fallback SDP manual, canales rápido/fiable, RTT)
 ├── economy/           # Gestor de economía dual (Competición + Bote Común autoritativo) + tests
+├── profile/           # Generador de nombres árticos, catálogo de skins y persistencia en localStorage + tests
 ├── multiplayer/       # PlayerPresence, OnlineMultiplayerController (Host/Cliente) y LocalMultiplayerSimulator
 ├── poker/             # Motor Texas Hold'em + tests
 ├── slots/             # Motor Glacial Slots + tests

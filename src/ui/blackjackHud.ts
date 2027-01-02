@@ -448,7 +448,7 @@ export class BlackjackHud {
                 <strong>${dealerLabel}</strong>
               </div>
               <div class="bj-score-pill is-player">
-                <span class="slots-label">Tu mano</span>
+                <span class="slots-label">${this.pokerEngine.getState().players[0]?.name ?? 'Tu mano'}</span>
                 <strong>${playerLabel}</strong>
               </div>
             </div>
@@ -639,7 +639,7 @@ export class BlackjackHud {
                 <strong>${dealerLabel}</strong>
               </div>
               <div class="bj-score-pill is-player">
-                <span class="slots-label">Tu mano</span>
+                <span class="slots-label">${mySeat?.name ?? this.pokerEngine.getState().players[0]?.name ?? 'Tu mano'}</span>
                 <strong>${playerLabel}</strong>
               </div>
               <div class="shared-table-badge">

@@ -23,6 +23,7 @@ import { SpinOutcome } from '../slots/slotsEngine';
 import { buildIcebergLounge } from './loungeEnvironment';
 import { Boxes3DSyncEvent } from './boxesTable3D';
 import { PolarTower3DEvent } from './polarTower3D';
+import type { ChibiPenguinPreset } from './penguinChibiBuilder';
 import { disposeChibiPenguinResources } from './penguinChibiBuilder';
 import {
   EffectiveTier,
@@ -55,6 +56,7 @@ export interface CasinoWorldCallbacks {
   onPolarTowerTileClick?: (floor: number, col: number) => void;
   onQualityChange?: (preset: QualityPreset, tier: EffectiveTier) => void;
   onFrame?: (dt: number, elapsed: number) => void;
+  initialPlayerProfile?: { name: string; preset: ChibiPenguinPreset };
 }
 
 export class CasinoWorld {
@@ -232,6 +234,8 @@ export class CasinoWorld {
     this.callbacks.onQualityChange?.(this.perf.getPreset(), this.perf.getEffectiveTier());
 
     this.player = new PlayerController(this.scene, this.renderer.domElement, {
+      initialPreset: this.callbacks.initialPlayerProfile?.preset,
+      initialName: this.callbacks.initialPlayerProfile?.name,
       onFootstep: () => {
         if (this.mode === 'explore') {
           this.sound.playFootstep();
@@ -362,6 +366,11 @@ export class CasinoWorld {
 
   public setTouchMove(x: number, y: number): void {
     this.player.setTouchMove(x, y);
+  }
+
+  public setLocalPlayerProfile(profile: { name: string; preset: ChibiPenguinPreset }): void {
+    this.player.setPreset(profile.preset);
+    this.player.setDisplayName(profile.name);
   }
 
   public syncPokerState(state: GameState, event?: GameEvent): void {
@@ -1259,7 +1268,9 @@ export class CasinoWorld {
   }
 
   private raycastScratchCardUv(clientX: number, clientY: number): THREE.Vector2 | null {
-    const rect = this.canvasRect;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.canvasRect = rect;
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
@@ -1339,8 +1350,14 @@ export class CasinoWorld {
     if (this.mode === 'scratch' && isPrimary) {
       const uv = this.raycastScratchCardUv(e.clientX, e.clientY);
       if (uv) {
+        if (e.cancelable) e.preventDefault();
         this.scratchPointerId = e.pointerId;
         this.scratchDragging = true;
+        try {
+          this.renderer.domElement.setPointerCapture(e.pointerId);
+        } catch {
+          // Pointer capture may not be supported for synthetic events
+        }
         const res = this.lounge.scratchKiosk.handleCardPointer(uv, true, false);
         if (res.inScratchZone) {
           this.renderer.domElement.style.cursor = 'none';
@@ -1463,6 +1480,13 @@ export class CasinoWorld {
     ) {
       this.scratchDragging = false;
       this.scratchPointerId = null;
+      try {
+        if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
+          this.renderer.domElement.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
       this.lounge.scratchKiosk.clearPointer();
       this.renderer.domElement.style.cursor = 'default';
     }
@@ -1770,13 +1794,9 @@ export class CasinoWorld {
       );
       this.camera.lookAt(this.currentLook);
     } else if (this.mode === 'scratch') {
-      // Steady close-up view of the tilted 3D scratch ticket for crisp mouse/touch scratching
+      // Locked perpendicular frontal view of the upright 3D scratch ticket (zero parallax/bob)
       const base = this.lounge.scratchKiosk.getCameraWorld();
-      this.camera.position.set(
-        base.pos.x,
-        base.pos.y + Math.sin(elapsed * 0.7) * 0.005,
-        base.pos.z
-      );
+      this.camera.position.copy(base.pos);
       this.currentLook.copy(base.lookAt);
       this.camera.lookAt(this.currentLook);
     } else if (this.mode === 'fishrun') {
@@ -1957,6 +1977,7 @@ export class CasinoWorld {
     this.renderer.domElement.removeEventListener('contextmenu', this.handleCanvasContextMenu);
     window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('pointercancel', this.handlePointerUp);
+    this.player.dispose();
     this.remotePlayers.dispose();
     disposeChibiPenguinResources();
     this.renderer.dispose();

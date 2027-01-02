@@ -406,7 +406,7 @@ export class PokerHud {
 
     const selfSummary = `
       <div class="self-summary-pill">
-        <span class="self-label">Tú</span>
+        <span class="self-label">${human.name}</span>
         ${dealerSelf}
         <span class="self-chips">${FISH_CHIP_SVG} ${human.chips.toLocaleString('es-ES')}</span>
         ${handHint}
@@ -775,7 +775,7 @@ export class PokerHud {
 
     const selfSummary = `
       <div class="self-summary-pill">
-        <span class="self-label">${localSeat?.name ?? 'Tú'}</span>
+        <span class="self-label">${localSeat?.name ?? this.engine.getState().players[0]?.name ?? 'PinguAllIn'}</span>
         ${dealerSelf}
         <span class="self-chips">${FISH_CHIP_SVG} ${(localSeat?.chips ?? 0).toLocaleString('es-ES')}</span>
         ${handHint}

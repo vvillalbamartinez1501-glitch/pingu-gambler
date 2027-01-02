@@ -20,6 +20,21 @@ export interface OnlineControllerSnapshot {
   isOnline: boolean;
 }
 
+export interface KickNotice {
+  reason: string;
+  roomCode: string;
+}
+
+export interface KickPlayerResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface OnlineControllerOptions {
+  /** Delay (ms) before Host closes a kicked peer's DataChannel so `player_kicked` flushes cleanly. */
+  kickCloseDelayMs?: number;
+}
+
 const PRESENCE_SEND_INTERVAL_MS = 55; // ~18 Hz
 const PRESENCE_HEARTBEAT_MS = 1200;
 
@@ -42,7 +57,15 @@ export class OnlineMultiplayerController {
   > = [];
   private peerDisconnectListeners: Array<(peerId: string, playerId: string) => void> = [];
   private peerConnectListeners: Array<(peerId: string) => void> = [];
+  private playerKickedListeners: Array<
+    (peerId: string | null, playerId: string, reason: string) => void
+  > = [];
+  private kickedNoticeListeners: Array<(notice: KickNotice) => void> = [];
   private peerToPlayerId = new Map<string, string>();
+  private kickedPlayerIds = new Set<string>();
+  private kickedPeerIds = new Set<string>();
+  private kickCloseTimers = new Map<string, number>();
+  private readonly kickCloseDelayMs: number;
   private reqCounter = 0;
 
   // Saved single-player state restored cleanly when leaving an online room
@@ -60,11 +83,13 @@ export class OnlineMultiplayerController {
     economy: EconomyManager,
     remotePlayers: RemotePlayersManager,
     simulator: LocalMultiplayerSimulator,
-    session?: WebRtcSession
+    session?: WebRtcSession,
+    options?: OnlineControllerOptions
   ) {
     this.economy = economy;
     this.remotePlayers = remotePlayers;
     this.simulator = simulator;
+    this.kickCloseDelayMs = options?.kickCloseDelayMs ?? 80;
 
     this.session =
       session ??
@@ -145,6 +170,96 @@ export class OnlineMultiplayerController {
     };
   }
 
+  public onPlayerKicked(
+    listener: (peerId: string | null, playerId: string, reason: string) => void
+  ): () => void {
+    this.playerKickedListeners.push(listener);
+    return () => {
+      this.playerKickedListeners = this.playerKickedListeners.filter((l) => l !== listener);
+    };
+  }
+
+  public onKicked(listener: (notice: KickNotice) => void): () => void {
+    this.kickedNoticeListeners.push(listener);
+    return () => {
+      this.kickedNoticeListeners = this.kickedNoticeListeners.filter((l) => l !== listener);
+    };
+  }
+
+  public getKickedPlayerIds(): string[] {
+    return Array.from(this.kickedPlayerIds);
+  }
+
+  public isHost(): boolean {
+    const st = this.session.getStatus();
+    return st.role === 'host' && st.state === 'connected';
+  }
+
+  /**
+   * Host-only: kicks a remote player from the room, notifies them reliably,
+   * triggers clean table/economy cleanup, removes their 3D avatar, and closes the P2P link.
+   */
+  public kickPlayer(
+    playerId: string,
+    reason = 'Expulsado por el anfitrión'
+  ): KickPlayerResult {
+    const st = this.session.getStatus();
+    if (st.role !== 'host') {
+      return { ok: false, error: 'Solo el anfitrión puede expulsar jugadores.' };
+    }
+    if (
+      !playerId ||
+      playerId === this.economy.getLocalPlayerId() ||
+      playerId === this.getLocalNetworkId()
+    ) {
+      return { ok: false, error: 'No puedes expulsarte a ti mismo.' };
+    }
+
+    const peerId = this.getPeerIdForPlayerId(playerId);
+    const econEntry = this.economy
+      .getLeaderboard()
+      .find((e) => e.playerId === playerId && !e.isLocal && !e.isBot);
+    const hasRemote = this.remotePlayers.hasPlayer(playerId);
+
+    if (!peerId && !econEntry && !hasRemote) {
+      return { ok: false, error: 'Jugador no encontrado en la sala.' };
+    }
+
+    const cleanReason = reason.trim() || 'Expulsado por el anfitrión';
+    this.kickedPlayerIds.add(playerId);
+    if (peerId) {
+      this.kickedPeerIds.add(peerId);
+      this.session.sendReliable(
+        {
+          type: 'player_kicked',
+          playerId,
+          reason: cleanReason,
+        },
+        peerId
+      );
+      this.peerToPlayerId.delete(peerId);
+    }
+
+    // Notify shared tables BEFORE unregistering from economy so active shared-pot bets can resolve/refund cleanly
+    for (const listener of this.playerKickedListeners) {
+      listener(peerId, playerId, cleanReason);
+    }
+
+    this.remotePlayers.removePlayer(playerId);
+    this.economy.unregisterPlayer(playerId);
+
+    if (peerId) {
+      this.session.broadcastReliableExcept({ type: 'leave', playerId }, peerId);
+      this.schedulePeerDisconnect(peerId);
+    } else {
+      this.session.sendReliable({ type: 'leave', playerId });
+    }
+    this.broadcastAuthoritativeEconomy();
+    this.emit();
+
+    return { ok: true };
+  }
+
   public sendTableMessage(msg: ReliableChannelMessage, targetPeerId?: string): void {
     const st = this.session.getStatus();
     if (st.role === 'offline' || st.state !== 'connected') return;
@@ -188,6 +303,7 @@ export class OnlineMultiplayerController {
 
   public setLocalProfile(name: string, preset: ChibiPenguinPreset): void {
     this.economy.setLocalProfile(name, preset);
+    this.lastPresenceSignature = '';
     const st = this.session.getStatus();
     if (st.state === 'connected') {
       const profile = this.economy.getLocalProfile();
@@ -261,8 +377,16 @@ export class OnlineMultiplayerController {
       });
     }
 
+    this.resetToSoloSession();
+    this.emit();
+  }
+
+  private resetToSoloSession(): void {
+    this.clearKickTimers();
     this.session.disconnect(true);
     this.peerToPlayerId.clear();
+    this.kickedPlayerIds.clear();
+    this.kickedPeerIds.clear();
     this.remotePlayers.clear();
     this.economy.clearRemotePlayers();
 
@@ -283,8 +407,45 @@ export class OnlineMultiplayerController {
         this.applyingRemoteEconomy = false;
       }
     }
+  }
 
+  private handleLocalKicked(reason: string): void {
+    const roomCode = this.session.getStatus().roomCode;
+    this.resetToSoloSession();
     this.emit();
+    const notice: KickNotice = {
+      reason: reason || 'Expulsado por el anfitrión',
+      roomCode,
+    };
+    for (const listener of this.kickedNoticeListeners) {
+      listener(notice);
+    }
+  }
+
+  private schedulePeerDisconnect(peerId: string): void {
+    const existing = this.kickCloseTimers.get(peerId);
+    if (existing !== undefined && typeof window !== 'undefined') {
+      window.clearTimeout(existing);
+      this.kickCloseTimers.delete(peerId);
+    }
+    if (this.kickCloseDelayMs <= 0 || typeof window === 'undefined') {
+      this.session.disconnectPeer(peerId, { silent: true });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      this.kickCloseTimers.delete(peerId);
+      this.session.disconnectPeer(peerId, { silent: true });
+    }, this.kickCloseDelayMs);
+    this.kickCloseTimers.set(peerId, timer);
+  }
+
+  private clearKickTimers(): void {
+    if (typeof window !== 'undefined') {
+      for (const timer of this.kickCloseTimers.values()) {
+        window.clearTimeout(timer);
+      }
+    }
+    this.kickCloseTimers.clear();
   }
 
   /**
@@ -368,6 +529,9 @@ export class OnlineMultiplayerController {
       };
     }
 
+    this.clearKickTimers();
+    this.kickedPlayerIds.clear();
+    this.kickedPeerIds.clear();
     this.remotePlayers.clear();
     this.economy.clearRemotePlayers();
   }
@@ -403,6 +567,11 @@ export class OnlineMultiplayerController {
   }
 
   private handlePeerDisconnected(peerId: string): void {
+    if (this.session.getStatus().role === 'host' && this.kickedPeerIds.has(peerId) && !this.peerToPlayerId.has(peerId)) {
+      this.emit();
+      return;
+    }
+
     const playerId = this.peerToPlayerId.get(peerId) ?? peerId;
     this.peerToPlayerId.delete(peerId);
     this.remotePlayers.removePlayer(playerId);
@@ -422,9 +591,37 @@ export class OnlineMultiplayerController {
   private handleMessage(fromPeerId: string, msg: NetMessage): void {
     const st = this.session.getStatus();
 
+    if (msg.type === 'player_kicked') {
+      if (st.role !== 'client') return;
+      if (msg.playerId && msg.playerId !== this.getLocalNetworkId()) return;
+      this.handleLocalKicked(msg.reason || 'Expulsado por el anfitrión');
+      return;
+    }
+
+    // Host ignores traffic from already-kicked peers (and rejects re-entry attempts)
+    if (st.role === 'host' && this.kickedPeerIds.has(fromPeerId)) {
+      if (msg.type === 'join') {
+        this.session.sendReliable(
+          {
+            type: 'player_kicked',
+            playerId: msg.player.id,
+            reason: 'No puedes volver a entrar a esta sala.',
+          },
+          fromPeerId
+        );
+        this.schedulePeerDisconnect(fromPeerId);
+      }
+      return;
+    }
+
     if (msg.type === 'presence') {
       const p = msg.presence;
       if (p.id === this.getLocalNetworkId()) return;
+      if (st.role === 'host' && this.kickedPlayerIds.has(p.id)) {
+        this.kickedPeerIds.add(fromPeerId);
+        this.schedulePeerDisconnect(fromPeerId);
+        return;
+      }
       this.peerToPlayerId.set(fromPeerId, p.id);
       this.remotePlayers.upsertPlayer(p);
       this.economy.setPlayerActivity(p.id, p.activity);
@@ -439,6 +636,19 @@ export class OnlineMultiplayerController {
     if (msg.type === 'join') {
       if (st.role !== 'host') return;
       const { id, name, preset } = msg.player;
+      if (this.kickedPlayerIds.has(id)) {
+        this.kickedPeerIds.add(fromPeerId);
+        this.session.sendReliable(
+          {
+            type: 'player_kicked',
+            playerId: id,
+            reason: 'No puedes volver a entrar a esta sala.',
+          },
+          fromPeerId
+        );
+        this.schedulePeerDisconnect(fromPeerId);
+        return;
+      }
       this.peerToPlayerId.set(fromPeerId, id);
       this.economy.registerPlayer({
         id,
@@ -465,6 +675,19 @@ export class OnlineMultiplayerController {
     if (msg.type === 'economy_request') {
       if (st.role !== 'host') return;
       const targetId = msg.playerId;
+      if (this.kickedPlayerIds.has(targetId)) {
+        this.session.sendReliable(
+          {
+            type: 'economy_response',
+            reqId: msg.reqId,
+            ok: false,
+            balance: 0,
+            error: 'rejected_by_host',
+          },
+          fromPeerId
+        );
+        return;
+      }
       // Ensure player is registered on Host even if join packet arrived out of order
       if (this.economy.getLeaderboard().every((e) => e.playerId !== targetId)) {
         this.economy.registerPlayer({
